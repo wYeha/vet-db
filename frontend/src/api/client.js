@@ -3,12 +3,15 @@ const BASE = import.meta.env.VITE_API_BASE || ''
 
 async function _fail(res) {
   let detail = res.statusText
+  let code
   try {
     const body = await res.json()
     detail = body.detail || detail
+    code = body.code
   } catch (_) { /* ignore */ }
   const err = new Error(detail)
   err.status = res.status
+  err.code = code
   return err
 }
 
@@ -43,6 +46,7 @@ export const api = {
   pdfUrl: (id) => `${BASE}/api/sources/${id}/pdf`,
   // search
   search: (params) => get('/api/search', params),
+  vectorSearch: ({ q, limit = 20, source_id }) => post('/api/vector-search', { q, limit, source_id }),
   // preparations
   preparations: (params) => get('/api/preparations', params),
   preparation: (id) => get(`/api/preparations/${id}`),

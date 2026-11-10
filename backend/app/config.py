@@ -4,6 +4,7 @@
 их в `.env` в корне репозитория (см. `.env.example`) — при наличии python-dotenv
 он подхватится автоматически, иначе задавать через окружение.
 """
+import hashlib
 import os
 
 # Необязательная загрузка .env (dev-удобство). В проде — реальные env.
@@ -11,10 +12,10 @@ try:  # pragma: no cover
     from dotenv import load_dotenv
 
     _here = os.path.dirname(os.path.abspath(__file__))
-    for _candidate in (
+    for _candidate in (() if os.environ.get("PYTHON_DOTENV_DISABLED") == "1" else (
         os.path.join(_here, "..", "..", ".env"),  # корень репозитория
         os.path.join(_here, "..", ".env"),        # backend/.env
-    ):
+    )):
         if os.path.exists(_candidate):
             load_dotenv(_candidate)
             break
@@ -101,3 +102,23 @@ LLM_DISABLE_REASONING = os.environ.get("LLM_DISABLE_REASONING", "1").strip().low
 
 # Ассистент считается сконфигурированным только при наличии ключа, URL и модели.
 LLM_CONFIGURED = bool(LLM_API_KEY and LLM_BASE_URL and LLM_MODEL)
+
+# Vector retrieval is independent of chat model configuration and disabled by default.
+VECTOR_DB_PATH = os.environ.get("VECTOR_DB_PATH", os.path.join(os.path.dirname(DB_PATH), "vectors.db"))
+VECTOR_SEARCH_ENABLED = os.environ.get("VECTOR_SEARCH_ENABLED", "0").lower() in ("1", "true", "yes")
+ONTOLOGY_USE_VECTORS = os.environ.get("ONTOLOGY_USE_VECTORS", "0").lower() in ("1", "true", "yes")
+VECTOR_MIN_COSINE = float(os.environ.get("VECTOR_MIN_COSINE", "0.5"))
+EMBEDDING_BASE_URL = os.environ.get("EMBEDDING_BASE_URL", LLM_BASE_URL).rstrip("/")
+EMBEDDING_API_KEY = os.environ.get("EMBEDDING_API_KEY", LLM_API_KEY)
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "qwen/qwen3-embedding-4b")
+EMBEDDING_TIMEOUT = float(os.environ.get("EMBEDDING_TIMEOUT", "15"))
+EMBEDDING_MAX_INPUT_BYTES = 8192
+EMBEDDING_INSTRUCTION_PREFIX = os.environ.get("EMBEDDING_INSTRUCTION_PREFIX", "")
+EMBEDDING_PREFIX_FINGERPRINT = hashlib.sha256(EMBEDDING_INSTRUCTION_PREFIX.encode("utf-8")).hexdigest()
+EMBEDDING_CACHE_SIZE = max(0, min(1024, int(os.environ.get("EMBEDDING_CACHE_SIZE", "128"))))
+EMBEDDING_DAILY_BUDGET_RUB = float(os.environ.get("EMBEDDING_DAILY_BUDGET_RUB", "0"))
+EMBEDDING_RUB_PER_1K_TOKENS = float(os.environ.get("EMBEDDING_RUB_PER_1K_TOKENS", "0"))
+EMBEDDING_DAILY_REQUEST_LIMIT = int(os.environ.get("EMBEDDING_DAILY_REQUEST_LIMIT", "100"))
+EMBEDDING_BUDGET_DB_PATH = os.environ.get(
+    "EMBEDDING_BUDGET_DB_PATH", os.path.join(os.path.dirname(HISTORY_DB_PATH), "embedding_budget.db")
+)

@@ -1,7 +1,7 @@
 """Pydantic-модели ответов API (контракт SPEC §4)."""
 from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SourceListItem(BaseModel):
@@ -57,6 +57,42 @@ class SearchHit(BaseModel):
     # Откуда хит (аддитивно): "ontology" — этап 1/2 онтологии; "fulltext" — запасной
     # полнотекстовый путь при промахе онтологии; None — прочее/старая история.
     origin: Optional[Literal["ontology", "fulltext"]] = None
+    retrieval_method: Optional[Literal["fts", "vector", "hybrid"]] = None
+    cosine_score: Optional[float] = None
+    chunk_id: Optional[int] = None
+
+
+class VectorSearchRequest(BaseModel):
+    q: str = Field(..., min_length=1, max_length=2000)
+    source_id: Optional[int] = Field(None, gt=0)
+    limit: int = Field(20, ge=1, le=50)
+
+    @field_validator("q")
+    @classmethod
+    def trim_query(cls, q):
+        q = q.strip()
+        if not q:
+            raise ValueError("Empty query")
+        return q
+
+
+class VectorSearchHit(BaseModel):
+    chunk_id: int
+    source_id: int
+    source_title: Optional[str] = None
+    page_index: int
+    snippet: str
+    cosine_score: float
+    mapping_method: Optional[str] = None
+
+
+class VectorSearchResponse(BaseModel):
+    hits: List[VectorSearchHit] = Field(default_factory=list)
+    retrieval: Literal["vector"] = "vector"
+    corpus_id: str
+    partial_coverage: bool = False
+    degraded: bool = False
+    status: str = "ready"
 
 
 # --- Чат «найти источник» -------------------------------------------------
@@ -88,6 +124,7 @@ class ChatResponse(BaseModel):
     usage: ChatUsage = ChatUsage()
     # id беседы (созданной или продолженной) — для привязки истории на клиенте.
     conversation_id: int
+    retrieval_warnings: List[str] = Field(default_factory=list)
 
 
 # --- История чатов --------------------------------------------------------

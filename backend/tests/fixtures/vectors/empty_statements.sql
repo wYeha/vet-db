@@ -1,0 +1,3 @@
+;;
+INSERT INTO knowledge_base_chunks (id, content, content_type, content_name, embedding, page_number, chunk_number, chapter_title, keywords, created_at, source_document_id) VALUES (501, 'Synthetic text; with ;; inside its literal.', 'text', 'Synthetic book', '[0.1, 0.2]', 5, 0, NULL, NULL, '2025-01-01 00:00:00', 13);;INSERT INTO knowledge_base_chunks (id, content, content_type, content_name, embedding, page_number, chunk_number, chapter_title, keywords, created_at, source_document_id) VALUES (502, $body$Second synthetic text; ;;INSERT is literal content.$body$::text, 'text', 'Synthetic book', NULL, 5, 1, NULL, NULL, '2025-01-01 00:00:00', 13);;
+/* A comment between empty commands changes no row counts. */ ;

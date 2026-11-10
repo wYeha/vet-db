@@ -9,6 +9,13 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+data/vector-dumps/
+data/pytest-*/
+data/dump-cache/
+data/*.vector-build*
+data/vector-*.json
+data/vectors-*.json
+data/*.diff
 
 # Node / frontend
 node_modules/

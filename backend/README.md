@@ -1,5 +1,12 @@
 # VetAI Backend (FastAPI)
 
+Векторный поиск подключается отдельно через `POST /api/vector-search` и
+`data/vectors.db`. Для его включения нужны флаг, embedding API и лимит бюджета;
+опциональный `ONTOLOGY_USE_VECTORS=1` добавляет уточнение внутри выбранных глав.
+Настройки и ошибки: [docs/VECTOR_SEARCH.md](../docs/VECTOR_SEARCH.md).
+Старый `POST /api/chat` с `mode=vector` сохраняет ответ 501 для совместимости;
+экран «Вектор» обращается к новому endpoint.
+
 REST-API поверх готового `data/index.db` (SQLite + FTS5). Реализует контракт
 SPEC §4, keyword-поиск через FTS5, presigned S3 URL для оригиналов PDF.
 

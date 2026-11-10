@@ -243,7 +243,7 @@ def _ontology_row_to_hit(o: Dict[str, Any]) -> SearchHit:
     return fallback_hit(o)
 
 
-def _run_ontology(db, message, history_msgs, usage, collected) -> str:
+def _run_ontology(db, message, history_msgs, usage, collected, warnings=None) -> str:
     """Онтология-режим: ретрив по онтологии + уточнение страницы (без новых LLM).
 
     Модель НЕ пишет выводов по прочитанному — только помогает превратить фразу в
@@ -292,6 +292,14 @@ def _run_ontology(db, message, history_msgs, usage, collected) -> str:
             hits = []
     else:
         hits = rerank_by_species(hits, q_species, src_species)
+    if config.ONTOLOGY_USE_VECTORS:
+        from ..vector_refinement import refine
+        hits, vector_warnings = refine(db, rows, keywords, message, hits)
+        if warnings is not None:
+            warnings.extend(vector_warnings)
+        hits = rerank_by_species(hits, q_species, src_species)
+        if not rows:
+            hits = hits[:_ONTOLOGY_QUERY_LIMIT]
     _add_hits(collected, hits)
     usage.tool_calls += 1
 
@@ -325,11 +333,12 @@ def chat(req: ChatRequest) -> ChatResponse:
 
     usage = ChatUsage()
     collected: "dict[Any, SearchHit]" = {}
+    retrieval_warnings = []
 
     try:
         with connection() as db:
             if req.mode == "ontology":
-                answer = _run_ontology(db, req.message, history_msgs, usage, collected)
+                answer = _run_ontology(db, req.message, history_msgs, usage, collected, retrieval_warnings)
             elif config.LLM_TOOL_MODE == "inline":
                 answer = _run_inline(db, req.message, history_msgs, usage, collected)
             else:
@@ -360,6 +369,7 @@ def chat(req: ChatRequest) -> ChatResponse:
         hits=hits_list,
         usage=usage,
         conversation_id=conversation_id,
+        retrieval_warnings=retrieval_warnings,
     )
 
 
