@@ -4,19 +4,16 @@ VetAI ingest (M1): строит index.db (SQLite + FTS5) из S3-бакета.
 
   AK / SK  — access/secret key (обязательно)
   S3_ENDPOINT, S3_BUCKET, S3_REGION — опционально (есть дефолты)
-  GALEN_LIMIT — ограничить число препаратов Galen (для быстрого прогона), 0 = все
 
 Запуск:  AK=... SK=... python ingest/ingest.py
 """
 import os, io, re, json, sqlite3, time
-from concurrent.futures import ThreadPoolExecutor
 import boto3, yaml
 from botocore.config import Config
 
 ENDPOINT = os.environ.get("S3_ENDPOINT", "https://s3.twcstorage.ru")
 BUCKET   = os.environ.get("S3_BUCKET",   "lz810806-ai-data")
 REGION   = os.environ.get("S3_REGION",   "ru-1")
-GALEN_LIMIT = int(os.environ.get("GALEN_LIMIT", "0"))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(HERE, "..", "data", "index.db")
@@ -52,10 +49,8 @@ def build_schema(cx):
     DROP TABLE IF EXISTS sources;
     DROP TABLE IF EXISTS pages;
     DROP TABLE IF EXISTS toc;
-    DROP TABLE IF EXISTS preparations;
     DROP TABLE IF EXISTS diseases;
     DROP TABLE IF EXISTS pages_fts;
-    DROP TABLE IF EXISTS preparations_fts;
     DROP TABLE IF EXISTS diseases_fts;
 
     CREATE TABLE sources(
@@ -67,19 +62,12 @@ def build_schema(cx):
     CREATE TABLE toc(
       id INTEGER PRIMARY KEY, source_id INTEGER, title TEXT, level INTEGER,
       page_index INTEGER, origin TEXT DEFAULT 'markdown');
-    CREATE TABLE preparations(
-      id INTEGER PRIMARY KEY, origin TEXT, trade_name TEXT, generic_name TEXT,
-      drug_class TEXT, dosage_form TEXT, route TEXT, target_animals TEXT,
-      manufacturer TEXT, reg_number TEXT, instruction_md TEXT);
     CREATE TABLE diseases(
       id INTEGER PRIMARY KEY, slug TEXT, species TEXT, name TEXT, data_json TEXT);
 
     CREATE VIRTUAL TABLE pages_fts USING fts5(
       markdown, source_id UNINDEXED, source_title UNINDEXED, page_index UNINDEXED,
       tokenize='unicode61');
-    CREATE VIRTUAL TABLE preparations_fts USING fts5(
-      trade_name, generic_name, drug_class, target_animals, instruction_md,
-      prep_id UNINDEXED, tokenize='unicode61');
     CREATE VIRTUAL TABLE diseases_fts USING fts5(
       name, body, disease_id UNINDEXED, tokenize='unicode61');
     """)
@@ -142,81 +130,6 @@ def ingest_sources(cx):
                        [(src_id, t, lv, pi) for (t, lv, pi) in toc_rows])
         print(f"  [source] {slug:48s} pages={len(pages):5d} toc={len(toc_rows):4d} pdf={'y' if pdf_key else '-'}")
     return src_id
-
-# ---------- pharma: drugs_table.md (Вик, чистые поля) ----------
-def ingest_drugs_table(cx):
-    key = "VetAI/knowledge/data/drugs/drugs_table.md"
-    try:
-        md = get_text(key)
-    except Exception as e:
-        print("  drugs_table.md not found:", e); return 0
-    rows = [ln for ln in md.splitlines() if ln.strip().startswith("|")]
-    n = 0
-    for ln in rows:
-        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
-        if len(cells) < 8: continue
-        if cells[0] in ("ID", "--") or set(cells[0]) <= set("-: "): continue
-        _id, trade, generic, dclass, form, route, animals, manuf = cells[:8]
-        if not _id.isdigit(): continue
-        cx.execute("""INSERT INTO preparations(origin,trade_name,generic_name,drug_class,
-                      dosage_form,route,target_animals,manufacturer) VALUES('drugs',?,?,?,?,?,?,?)""",
-                   (trade, generic, dclass, form, route, animals, manuf))
-        pid = cx.execute("SELECT last_insert_rowid()").fetchone()[0]
-        cx.execute("INSERT INTO preparations_fts(trade_name,generic_name,drug_class,target_animals,instruction_md,prep_id) "
-                   "VALUES(?,?,?,?,?,?)", (trade, generic, dclass, animals, "", pid))
-        n += 1
-    print(f"  [pharma:drugs] rows={n}")
-    return n
-
-# ---------- pharma: galen (гос.реестр, ~2360) ----------
-TRADE_RE = re.compile(r'Торгов\w*\s+наименовани\w*[:\s]+([^\.\n]+)', re.I)
-def _fetch_galen(prefix):
-    try:
-        sec = json.loads(get_bytes(prefix + "sections.json"))
-    except Exception:
-        return None
-    meta = {}
-    try:
-        meta = json.loads(get_bytes(prefix + "metadata.json"))
-    except Exception:
-        pass
-    product = meta.get("product") or {}
-    gi = sec.get("general_info", "") or ""
-    # Торговое название: сначала структурированное product.name из реестра, затем
-    # регэксп по OCR-тексту general_info, затем номер папки. НИКОГДА не производителя
-    # (clientView) — именно фолбэк на него давал баг «название = компания».
-    m = TRADE_RE.search(gi)
-    trade = ((product.get("name") or "").strip()
-             or (m.group(1).strip() if m else "")
-             or prefix.rstrip("/").split("/")[-1])
-    generic = (product.get("chemicalName") or "").strip() or sec.get("composition", "")[:200]
-    dclass = (product.get("drugGroup") or "").strip()
-    instr = "\n\n".join(f"## {k}\n{v}" for k, v in sec.items()
-                        if not k.startswith("_") and isinstance(v, str) and v.strip())
-    return dict(trade=trade, generic=generic, dclass=dclass,
-                manuf=meta.get("clientView", ""), reg=meta.get("regNumber", ""),
-                instr=instr)
-
-def ingest_galen(cx):
-    _, folders = list_all("VetAI/knowledge/galen/preparations/", delimiter="/")
-    folders = [f for f in folders if re.search(r'/\d+/$', f)]
-    if GALEN_LIMIT: folders = folders[:GALEN_LIMIT]
-    print(f"  [pharma:galen] folders to fetch: {len(folders)} ...")
-    t0 = time.time(); n = 0
-    with ThreadPoolExecutor(max_workers=24) as ex:
-        for rec in ex.map(_fetch_galen, folders):
-            if not rec: continue
-            cx.execute("""INSERT INTO preparations(origin,trade_name,generic_name,drug_class,
-                          manufacturer,reg_number,instruction_md)
-                          VALUES('galen',?,?,?,?,?,?)""",
-                       (rec["trade"], rec["generic"], rec["dclass"], rec["manuf"], rec["reg"], rec["instr"]))
-            pid = cx.execute("SELECT last_insert_rowid()").fetchone()[0]
-            cx.execute("INSERT INTO preparations_fts(trade_name,generic_name,drug_class,target_animals,instruction_md,prep_id) "
-                       "VALUES(?,?,?,?,?,?)", (rec["trade"], rec["generic"], rec["dclass"], "", rec["instr"], pid))
-            n += 1
-            if n % 500 == 0: print(f"     ...{n} ({time.time()-t0:.0f}s)")
-    print(f"  [pharma:galen] rows={n} in {time.time()-t0:.0f}s")
-    return n
 
 # ---------- diseases (yml) ----------
 def ingest_diseases(cx):
@@ -343,16 +256,12 @@ def main():
     build_schema(cx)
     print("== sources (books/articles) ==");   ingest_sources(cx);        cx.commit()
     print("== ontology: curated toc ==");       ingest_ontology(cx);       cx.commit()
-    print("== pharma: drugs table ==");        ingest_drugs_table(cx);    cx.commit()
-    print("== pharma: galen registry ==");     ingest_galen(cx);          cx.commit()
     print("== diseases ==");                   ingest_diseases(cx);       cx.commit()
     # сводка
     print("\n=== SUMMARY (index.db) ===")
-    for t in ["sources", "pages", "toc", "preparations", "diseases"]:
+    for t in ["sources", "pages", "toc", "diseases"]:
         c = cx.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
         print(f"  {t:14s} {c}")
-    print("  preparations by origin:",
-          dict(cx.execute("SELECT origin,COUNT(*) FROM preparations GROUP BY origin").fetchall()))
     print("  toc by origin:",
           dict(cx.execute("SELECT origin,COUNT(*) FROM toc GROUP BY origin").fetchall()))
     cx.close()

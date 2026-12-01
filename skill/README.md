@@ -39,6 +39,8 @@ curl -s "$VETDB_API_BASE/api/search?q=парвовироз&scope=all&limit=10"
 curl -s "$VETDB_API_BASE/api/search?q=дегидратация&scope=books&source_id=1"
 ```
 
+Препараты и фармакология ищутся в тексте книг через `scope=books`.
+
 Оглавление и текст страницы (page_index 0-based):
 
 ```bash
@@ -46,11 +48,9 @@ curl -s "$VETDB_API_BASE/api/sources/1/toc"
 curl -s "$VETDB_API_BASE/api/sources/1/pages/4"
 ```
 
-Препараты и болезни:
+Болезни:
 
 ```bash
-curl -s "$VETDB_API_BASE/api/preparations?q=ампициллин&limit=5"
-curl -s "$VETDB_API_BASE/api/preparations/12"
 curl -s "$VETDB_API_BASE/api/diseases"
 curl -s "$VETDB_API_BASE/api/diseases/3"
 ```

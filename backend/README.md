@@ -67,8 +67,6 @@ cd backend && uvicorn app.main:app --reload --port 8000
 | GET   | `/api/sources/{id}/pages/{index}`   | одна страница markdown (0-based)                      |
 | GET   | `/api/sources/{id}/pdf`             | 302 redirect на presigned PDF (если есть pdf_s3key)   |
 | GET   | `/api/search`                       | поиск; `q`,`scope`,`source_id`,`mode`,`limit`         |
-| GET   | `/api/preparations`                 | список; `drug_class`,`animal`,`q`,`origin`,`limit`,`offset` |
-| GET   | `/api/preparations/{id}`            | карточка препарата + instruction_md                   |
 | GET   | `/api/diseases`                     | список болезней; фильтр `species=avian\|swine`        |
 | GET   | `/api/diseases/{id}`                | карточка болезни (data — структура из yml)            |
 | POST  | `/api/chat`                         | чат «найти источник»; `mode=ontology` (дефолт, LLM над картой онтологии) / `vector` (→501) / `None` (LLM над FTS); 503 без ключа; принимает необязательный `conversation_id`, возвращает его в ответе |
@@ -82,8 +80,6 @@ cd backend && uvicorn app.main:app --reload --port 8000
   префикс `*` на каждый токен + грубая обрезка окончаний (см. docs/ARCHITECTURE.md,
   там же ограничение про беглые гласные «станок»/«станка»).
 - **Внутри книги.** `GET /api/search?source_id=<id>&scope=books` — режим Ctrl+F.
-- **Фарма-фильтры.** `drug_class` / `animal` заполнены только у `origin='drugs'`
-  (79 записей); для galen они пустые — фильтр ожидаемо отсекает galen.
 - **PDF.** Ключ S3 подписывается в исходном виде (cp1251/utf8 не трогаем). Без
   заданных `AK`/`SK` эндпоинт `/pdf` вернёт 503.
 - **Чат «найти источник».** `POST /api/chat`
@@ -112,3 +108,6 @@ cd backend && uvicorn app.main:app --reload --port 8000
   (изоляции пользователей нет); **удаления нет** (никаких разрушающих публичных
   эндпоинтов — «любой стирает всю историю» недопустимо); объём истории не
   ограничивается (ретеншн — вне scope).
+
+Каталог препаратов и `/api/preparations` удалены. Области `/api/search` —
+`all`, `books`, `diseases`. Учебники по фармакологии остаются книжными источниками.

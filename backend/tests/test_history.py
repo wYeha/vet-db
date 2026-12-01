@@ -6,13 +6,15 @@ message_count), сообщения беседы (порядок, 404), усто�
 
 history.db перенаправляется на tmp_path через monkeypatch — боевая БД не трогается.
 """
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app import config, history
 from app.main import app
-from app.routers import chat as chat_mod
-from app.schemas import SearchHit
+from app.routers import chat as chat_mod, conversations as conversations_mod
+from app.schemas import ChatRequest, ChatUsage, SearchHit
 
 client = TestClient(app)
 
@@ -174,3 +176,49 @@ def test_history_write_error_does_not_break_response(monkeypatch):
 def test_pagination_limit_validation(monkeypatch):
     r = client.get("/api/conversations", params={"limit": 999})
     assert r.status_code == 422  # limit <= 200
+
+
+@pytest.mark.parametrize("answer", ["", "Смотрите источники."])
+@pytest.mark.parametrize("has_hits", [False, True])
+def test_regression_fallback_notice_survives_history_reload(monkeypatch, answer, has_hits):
+    hits = [SearchHit(type="page", source_id=1, page_index=4, origin="fulltext")] if has_hits else []
+    usage = ChatUsage(tokens_prompt=10, tokens_completion=5, tool_calls=1)
+    conv_id = chat_mod._persist_history(
+        ChatRequest(message="вопрос", mode="hybrid"), answer, hits, usage,
+        ["embedding_provider_rate_limit"],
+    )
+    # A history read has no retrieval mode; it must retain the notice on any screen.
+    monkeypatch.setattr(config, "ONTOLOGY_USE_VECTORS", False)
+    messages = conversations_mod.get_conversation(conv_id).messages
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert messages[0].content == "вопрос"
+    assert messages[1].content == (answer + "\n\n" + chat_mod._VECTOR_FALLBACK_NOTICE).strip()
+    assert messages[1].hits == hits and messages[1].usage == usage
+    assert "embedding_provider_rate_limit" not in messages[1].content
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("content", ["", "Сохранённый ответ."])
+def test_regression_legacy_preparations_do_not_break_history(mixed, content):
+    conv_id = history.create_conversation("Старая беседа")
+    hits = [{"type": "preparation", "ref_id": 9, "title": "Препарат"}]
+    book = {"type": "page", "source_id": 7, "page_index": 3,
+            "source_title": "Книга", "precise": True, "origin": "ontology"}
+    if mixed:
+        hits.append(book)
+    history.add_message(conv_id, "assistant", content, hits_json=json.dumps(hits))
+    result = conversations_mod.get_conversation(conv_id).messages[0]
+    assert result.hits == ([SearchHit(**book)] if mixed else [])
+    assert result.content == (content or ("" if mixed else "Результаты каталога препаратов больше недоступны."))
+
+
+def test_legacy_preparation_history_loads_200():
+    conv_id = history.create_conversation("Старая беседа")
+    history.add_message(conv_id, "assistant", "", hits_json=json.dumps([
+        {"type": "preparation", "ref_id": 9, "title": "Препарат"},
+        {"type": "page", "source_id": 7, "page_index": 3, "source_title": "Книга"},
+    ]))
+    response = client.get(f"/api/conversations/{conv_id}")
+    assert response.status_code == 200
+    hits = response.json()["messages"][0]["hits"]
+    assert len(hits) == 1 and hits[0]["type"] == "page" and hits[0]["source_id"] == 7

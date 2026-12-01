@@ -38,12 +38,12 @@ class PageDetail(BaseModel):
 
 
 class SearchHit(BaseModel):
-    type: Literal["page", "preparation", "disease"]
+    type: Literal["page", "disease"]
     # для type == page
     source_id: Optional[int] = None
     source_title: Optional[str] = None
     page_index: Optional[int] = None
-    # для preparation / disease
+    # для disease
     ref_id: Optional[int] = None
     title: Optional[str] = None
     # общее
@@ -152,30 +152,6 @@ class ConversationDetail(BaseModel):
     created_at: str
     updated_at: str
     messages: List[ConversationMessage] = []
-
-
-class PreparationListItem(BaseModel):
-    id: int
-    origin: Optional[str] = None
-    trade_name: Optional[str] = None
-    generic_name: Optional[str] = None
-    drug_class: Optional[str] = None
-    target_animals: Optional[str] = None
-    manufacturer: Optional[str] = None
-
-
-class PreparationDetail(BaseModel):
-    id: int
-    origin: Optional[str] = None
-    trade_name: Optional[str] = None
-    generic_name: Optional[str] = None
-    drug_class: Optional[str] = None
-    dosage_form: Optional[str] = None
-    route: Optional[str] = None
-    target_animals: Optional[str] = None
-    manufacturer: Optional[str] = None
-    reg_number: Optional[str] = None
-    instruction_md: Optional[str] = None
 
 
 class DiseaseListItem(BaseModel):

@@ -29,13 +29,9 @@ S3 (источник правды, ~15 ГБ) ──ingest──▶ data/index.db
 - `toc(id, source_id, title, level, page_index, origin)` — оглавления. `origin`:
   `markdown` (заголовки `#`/`##`, извлечены из текста, есть `page_index`) или
   `curated` (курированные из дампов БД, чистые, но `page_index=NULL`).
-- `preparations(id, origin, trade_name, generic_name, drug_class, dosage_form, route,
-  target_animals, manufacturer, reg_number, instruction_md)` — препараты (2438:
-  `drugs`=79 каталог ВИК с чистыми фильтрами, `galen`=2359 гос.реестр).
 - `diseases(id, slug, species, name, data_json)` — болезни (22, из yml).
 - FTS5 (автономные, tokenize=unicode61):
   `pages_fts(markdown, source_id, source_title, page_index)`,
-  `preparations_fts(trade_name, generic_name, drug_class, target_animals, instruction_md, prep_id)`,
   `diseases_fts(name, body, disease_id)`.
 
 ### `data/history.db` (SQLite, writable, WAL, в .gitignore)
@@ -51,12 +47,6 @@ S3 (источник правды, ~15 ГБ) ──ingest──▶ data/index.db
 - `ingest_sources(cx)` — по `VetAI/knowledge/data/<датасет>/`: если есть json с
   ключом `pages` → книга (страницы + toc из заголовков `#`/`##`); иначе `.md` →
   статьи (файл = страница). Заголовок = имя папки (без выдуманной классификации).
-- `ingest_drugs_table(cx)` — парс markdown-таблицы `data/drugs/drugs_table.md` (ВИК,
-  чистые поля класс/животное).
-- `ingest_galen(cx)` / `_fetch_galen` — ~2359 препаратов гос.реестра из
-  `knowledge/galen/preparations/<N>/`. Название — из `metadata.json → product.name`
-  (структурированный реестр), фолбэк на регэксп `general_info` и номер папки, НИКОГДА
-  на производителя. Оттуда же `generic_name`/`drug_class`. Инструкция — из sections.json.
 - `ingest_ontology(cx)` — курированные оглавления из дампов
   `database_data/dumps/**/source_document*.sql` (поле `contents`) → `toc(origin='curated')`.
   Сопоставление дамп→наши книги — по карте `SDOC_SLUG` (имена ru/en, транслит).
@@ -83,8 +73,7 @@ S3 (источник правды, ~15 ГБ) ──ingest──▶ data/index.db
   «станка», зато «станка» → `станк*` найдёт «станке/станков»; «свинья» не найдёт «свиней»).
   Лат./англ. эквиваленты от LLM-шага компенсируют recall.
   **Компромисс коротких токенов:** токены из 3–4 символов получают префикс без обрезки
-  (иначе «кур» не найдёт «куры», «корм» — «корма»). Цена — шум в `/api/search` и
-  `/api/preparations` («кот»* → «котёл», «вит»* → «витамин»). «ё»/«е» не нормализуются. Санитизация: только
+  (иначе «кур» не найдёт «куры», «корм» — «корма»). Цена — шум в `/api/search` («кот»* → «котёл», «вит»* → «витамин»). «ё»/«е» не нормализуются. Санитизация: только
   словарные символы, каждый токен в кавычках — спецсимволы FTS не проходят.
 - `s3.py` — `presign_pdf(key)` (boto3 generate_presigned_url), `S3NotConfigured`.
 - `history.py` — writable history.db (WAL, busy_timeout), CRUD бесед/сообщений + `clear_all()`.
@@ -103,9 +92,8 @@ S3 (источник правды, ~15 ГБ) ──ingest──▶ data/index.db
 - Роутеры (`routers/`):
   - `sources.py` — `GET /api/sources` (фильтр q), `/{id}`, `/{id}/toc?origin=all|curated|markdown`,
     `/{id}/pages/{index}`, `/{id}/pdf` (302 на presigned S3).
-  - `search.py` — `GET /api/search` (см. «Поиск»); `_search_books/_search_pharma/_search_diseases`,
+  - `search.py` — `GET /api/search` (см. «Поиск»); `_search_books/_search_diseases`,
     `_safe_snippet` (импорт из `snippets.py`).
-  - `preparations.py` — `GET /api/preparations` (фильтры drug_class/animal/q/origin), `/{id}`.
   - `diseases.py` — `GET /api/diseases?species=`, `/{id}`.
   - `chat.py` — `POST /api/chat` (см. «Поиск: чат»); бюджет-гард, 503/429/502; запись в history.
   - `conversations.py` — `GET /api/conversations`, `/{id}`, `POST /api/conversations/clear`.
@@ -118,11 +106,11 @@ S3 (источник правды, ~15 ГБ) ──ingest──▶ data/index.db
 ## Frontend — `frontend/src/` (Vue 3 + Vite)
 SPA обращается к REST §. Dev: Vite-прокси `/api` → backend (env `VITE_API_TARGET`).
 - `main.js`, `App.vue` (шапка/навигация), `router.js` (hash-режим), `styles.css`.
-- `api/client.js` — `get()`/`post()` + методы `api.*` (sources/search/preparations/
+- `api/client.js` — `get()`/`post()` + методы `api.*` (sources/search/
   diseases/health/chat/conversations/clearConversations).
 - `views/`: `HomeView` (список источников + поиск), `ReaderView` (оглавление + постранично
   + поиск внутри книги с подсветкой + PDF), `SearchView` (глобальный поиск),
-  `PharmaView`/`PreparationView`, `DiseasesView`/`DiseaseView`,
+  `DiseasesView`/`DiseaseView`,
   `ChatView` (ассистент + список бесед + «Новый чат» + очистка истории).
 - `components/`: `MarkdownView` (markdown-it, html:false), `TocTree` (оглавление,
   устойчив к `page_index=NULL`), `StructValue` (рендер структуры болезни),
@@ -146,10 +134,10 @@ opencode/Cursor), `README.md`, `vetdb.py` (CLI-обёртка над §, base UR
 
 ### 1. Обычный поиск — `GET /api/search` («как Яндекс»)
 Чистый FTS, без LLM. Возвращает список хитов, выводов не пишет.
-- Параметры: `q`, `scope=all|books|pharma|diseases`, `source_id` (поиск внутри книги),
+- Параметры: `q`, `scope=all|books|diseases`, `source_id` (поиск внутри книги),
   `mode=keyword` (`semantic|hybrid` → 501, не реализовано), `limit`.
 - Строит MATCH-строку (`build_match_query`), гонит по нужным FTS-таблицам:
-  `pages_fts` (тип `page`, с source_id/стр.), `preparations_fts` (`preparation`),
+  `pages_fts` (тип `page`, с source_id/стр.),
   `diseases_fts` (`disease`).
 - Ранжирование — встроенный **BM25** FTS5 (`ORDER BY rank`); сниппет с подсветкой —
   `snippet()` FTS5, прогнанный через `_safe_snippet` (HTML-escape + только `<mark>`).
@@ -294,3 +282,14 @@ page_index, kind, page_end)`, загружается `ontology/load_annotations.
 - Backend: `AK=… SK=… python -m uvicorn app.main:app --port 8011` (из `backend/`),
   `LLM_*` из `backend/.env`.
 - Frontend: `VITE_API_TARGET=http://127.0.0.1:8011 npm run dev` (из `frontend/`) → :5173.
+
+## Изменения 2026-12-01
+
+Каталог Galen/drugs удалён из приложения, API, поиска и нового ingest.
+Старый локальный индекс очищается `ingest/remove_pharma.py` с новой резервной
+копией и проверкой неизменности остальных таблиц. Книги о лекарствах сохраняются.
+
+Читалка разрешает локальные растровые изображения через `/api/sources/{id}/image`,
+S3-ключ выбирается только из папки соответствующего источника. Проверка PDF и
+постатейных ссылок описана в `docs/READER_CHECKS.md`. Анализ перекрытия глав
+Poultry Health Guide — в `docs/CHAPTER_BOUNDARY_ANALYSIS.md`.

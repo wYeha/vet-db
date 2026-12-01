@@ -6,6 +6,7 @@ from dataclasses import replace
 import json
 import sqlite3
 
+import httpx
 import numpy as np
 import pytest
 
@@ -14,7 +15,7 @@ from app.routers import chat
 from app.schemas import ChatUsage, SearchHit
 from app.vectors import VectorError
 from test_vectors import corpus, unit
-from test_embeddings import embedding_config
+from test_embeddings import embedding_config, transport
 
 
 def row(start=1, kind="chapter", title="Глава А"):
@@ -96,6 +97,40 @@ def test_graceful_fts_fallback(setup_refinement, monkeypatch, code):
     with closing(ontology_db(setup_refinement)) as db:
         result, warnings = refinement.refine(db, [row()], "термин", "q", baseline)
     assert result is baseline and warnings == [code]
+
+
+@pytest.mark.parametrize("failure,code", [
+    ("network", "embedding_network_error"),
+    ("rate_limit", "embedding_provider_rate_limit"),
+    ("budget", "embedding_budget_exceeded"),
+])
+def test_provider_failure_falls_back_without_retry_or_losing_fts(
+    setup_refinement, monkeypatch, failure, code,
+):
+    monkeypatch.setattr(config, "EMBEDDING_DAILY_REQUEST_LIMIT", 1)
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        if failure == "network":
+            raise httpx.ConnectError("sensitive provider details", request=request)
+        return httpx.Response(429, text="sensitive provider details")
+
+    transport(monkeypatch, handle)
+    if failure == "budget":
+        embeddings.reserve(1)
+    with closing(ontology_db(setup_refinement)) as db:
+        baseline = ontology.refine_ontology_hits(db, [row()], "термин")
+        before = [h.model_dump() for h in baseline]
+        assert baseline and baseline[0].precise
+        result, warnings = refinement.refine(db, [row()], "термин", "original question", baseline)
+        assert result is baseline and warnings == [code]
+        # A failed attempt remains reserved, so the next request fails before HTTP.
+        again, next_warnings = refinement.refine(db, [row()], "термин", "original question", baseline)
+        assert again is baseline and next_warnings == ["embedding_budget_exceeded"]
+    assert [h.model_dump() for h in baseline] == before
+    assert len(calls) == (0 if failure == "budget" else 1)
+    assert not embeddings._cache
 
 
 def test_chat_default_false_and_env_opt_in(setup_refinement, monkeypatch):

@@ -2,7 +2,7 @@
 
 Реальная схема FTS (см. ingest.py) отличается от SPEC §3 — используем фактические
 имена колонок: pages_fts(markdown, source_id, source_title, page_index),
-preparations_fts(..., prep_id), diseases_fts(name, body, disease_id).
+diseases_fts(name, body, disease_id).
 """
 import sqlite3
 from typing import List, Optional
@@ -44,30 +44,6 @@ def _search_books(db, match, source_id, limit):
     return hits
 
 
-def _search_pharma(db, match, limit):
-    # подсветку берём из instruction_md (col 4); если пусто — из trade_name (col 0)
-    sql = (
-        "SELECT prep_id, trade_name, "
-        f"snippet(preparations_fts, 4, {_SNIP}) AS snip_instr, "
-        f"snippet(preparations_fts, 0, {_SNIP}) AS snip_name, "
-        "rank AS score FROM preparations_fts WHERE preparations_fts MATCH ? "
-        "ORDER BY rank LIMIT ?"
-    )
-    hits = []
-    for r in db.execute(sql, [match, limit]).fetchall():
-        snippet = r["snip_instr"] or r["snip_name"]
-        hits.append(
-            SearchHit(
-                type="preparation",
-                ref_id=r["prep_id"],
-                title=r["trade_name"],
-                snippet=_safe_snippet(snippet),
-                score=r["score"],
-            )
-        )
-    return hits
-
-
 def _search_diseases(db, match, limit):
     sql = (
         "SELECT disease_id, name, "
@@ -91,7 +67,7 @@ def _search_diseases(db, match, limit):
 @router.get("", response_model=List[SearchHit])
 def search(
     q: str = Query(..., min_length=1),
-    scope: str = Query("all", pattern="^(all|books|pharma|diseases)$"),
+    scope: str = Query("all", pattern="^(all|books|diseases)$"),
     source_id: Optional[int] = None,
     mode: str = Query("keyword"),
     limit: int = Query(20, ge=1, le=100),
@@ -112,8 +88,6 @@ def search(
     hits: List[SearchHit] = []
     if scope in ("all", "books"):
         hits += _search_books(db, match, source_id, limit)
-    if scope in ("all", "pharma"):
-        hits += _search_pharma(db, match, limit)
     if scope in ("all", "diseases"):
         hits += _search_diseases(db, match, limit)
 

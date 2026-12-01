@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import TocTree from '../components/TocTree.vue'
@@ -15,6 +15,8 @@ const markdown = ref('')
 const numPages = ref(0)
 const loading = ref(true)
 const error = ref('')
+let sourceRequest = 0
+let pageRequest = 0
 
 // поиск внутри книги (Ctrl+F)
 const bookQuery = ref('')
@@ -22,32 +24,47 @@ const bookResults = ref([])
 const searching = ref(false)
 const highlight = ref('')
 
+function queryPage() {
+  const index = Number(route.query.page)
+  return Number.isInteger(index) && index >= 0 ? index : 0
+}
+
 async function loadSource() {
+  const request = ++sourceRequest
+  const sourceId = props.id
+  const isCurrent = () => request === sourceRequest && sourceId === props.id
+  ++pageRequest
   loading.value = true
   error.value = ''
   try {
-    const [s, t] = await Promise.all([api.source(props.id), api.toc(props.id)])
+    const [s, t] = await Promise.all([api.source(sourceId), api.toc(sourceId)])
+    if (!isCurrent()) return
     source.value = s
     toc.value = t
     numPages.value = s.num_pages || 0
-    const initial = Number(route.query.page)
-    await loadPage(Number.isInteger(initial) && initial >= 0 ? initial : 0)
+    await loadPage(queryPage())
   } catch (e) {
-    error.value = e.message
+    if (isCurrent()) error.value = e.message
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
 async function loadPage(idx) {
-  if (idx < 0 || (numPages.value && idx >= numPages.value)) return
+  if (!Number.isInteger(idx) || idx < 0 || (numPages.value && idx >= numPages.value)) return
+  const request = ++pageRequest
+  const sourceId = props.id
+  const sourceVersion = sourceRequest
+  const isCurrent = () => request === pageRequest && sourceVersion === sourceRequest && sourceId === props.id
+  error.value = ''
   try {
-    const p = await api.page(props.id, idx)
+    const p = await api.page(sourceId, idx)
+    if (!isCurrent()) return
     markdown.value = p.markdown
     pageIndex.value = p.page_index
     numPages.value = p.num_pages || numPages.value
   } catch (e) {
-    error.value = e.message
+    if (isCurrent()) error.value = e.message
   }
 }
 
@@ -81,8 +98,11 @@ function openPdf() {
   window.open(api.pdfUrl(props.id), '_blank')
 }
 
-onMounted(loadSource)
-watch(() => props.id, loadSource)
+watch([() => props.id, () => route.query.page], ([id], [previousId]) => {
+  highlight.value = ''
+  if (id !== previousId) return loadSource()
+  return loadPage(queryPage())
+}, { immediate: true })
 </script>
 
 <template>
@@ -135,7 +155,7 @@ watch(() => props.id, loadSource)
           </span>
           <button class="btn secondary" :disabled="pageIndex >= numPages - 1" @click="next">Вперёд ›</button>
         </div>
-        <MarkdownView :source="markdown" :highlight="highlight" />
+        <MarkdownView :source="markdown" :source-id="props.id" :highlight="highlight" />
       </div>
     </div>
   </div>

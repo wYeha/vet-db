@@ -23,7 +23,6 @@ pip install -r ingest/requirements.txt
 | `S3_ENDPOINT` | нет         | `https://s3.twcstorage.ru`    | endpoint бакета                     |
 | `S3_BUCKET`   | нет         | `lz810806-ai-data`            | имя бакета                          |
 | `S3_REGION`   | нет         | `ru-1`                        | регион                              |
-| `GALEN_LIMIT` | нет         | `0` (все)                     | ограничить число препаратов Galen   |
 
 Ключи задаются только через env — в коде их нет. Пример см. `.env.example` в корне.
 
@@ -36,8 +35,6 @@ $env:AK="..."; $env:SK="..."; python ingest/ingest.py
 # bash
 AK=... SK=... python ingest/ingest.py
 
-# быстрый прогон (только 50 препаратов Galen, для проверки схемы)
-AK=... SK=... GALEN_LIMIT=50 python ingest/ingest.py
 ```
 
 Полный прогон занимает ~4 минуты (обходит S3). Итоговый `data/index.db` ~101 МБ,
@@ -52,7 +49,6 @@ AK=... SK=... GALEN_LIMIT=50 python ingest/ingest.py
 | `sources`      | 23    | 21 книга/руководство + 2 набора статей ВИК   |
 | `pages`        | 5593  | единица чтения и цитирования                 |
 | `toc`          | 9972  | 9572 `markdown` + 400 `curated` (см. ниже)   |
-| `preparations` | 2438  | 79 `drugs` (чистые поля) + 2359 `galen`      |
 | `diseases`     | 22    | 11 птица + 11 свиньи (из `.yml`)             |
 
 `toc` по колонке `origin`:
@@ -100,7 +96,6 @@ Backend: `GET /api/sources/{id}/toc` возвращает и курирован�
 FTS-таблицы автономные (без `content='...'`), хиты сразу содержат ссылочные поля:
 
 - `pages_fts(markdown, source_id UNINDEXED, source_title UNINDEXED, page_index UNINDEXED)`
-- `preparations_fts(trade_name, generic_name, drug_class, target_animals, instruction_md, prep_id UNINDEXED)`
 - `diseases_fts(name, body, disease_id UNINDEXED)` — колонка `body`, не `data_json`.
 
 ## Кодировка
@@ -109,3 +104,10 @@ FTS-таблицы автономные (без `content='...'`), хиты ср�
 содержат не-ASCII символы в исходном виде — boto3 корректно подписывает их для
 presigned URL. Отображение через терминал в cp866/cp1251 может выглядеть как
 mojibake — это артефакт консоли, а не данных.
+
+## Удаление прежнего каталога препаратов
+
+Новый ingest пропускает drugs/Galen. Для старого индекса выполните
+`python ingest/remove_pharma.py --db data/index.db --backup data/index.before-pharma.db`.
+Миграция проверяет сохранность остальных таблиц и создаёт резервную копию.
+S3 и векторные эмбеддинги не изменяются.

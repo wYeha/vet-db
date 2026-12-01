@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, history
-from .routers import chat, conversations, diseases, ontology, preparations, search, sources, vector_search
+from .routers import chat, conversations, diseases, ontology, search, sources, vector_search
 from . import embeddings, vectors
 
 # Инициализация writable-БД истории чатов (создаёт data/ и схему при отсутствии).
@@ -24,7 +24,6 @@ app.add_middleware(
 
 app.include_router(sources.router)
 app.include_router(search.router)
-app.include_router(preparations.router)
 app.include_router(diseases.router)
 app.include_router(chat.router)
 app.include_router(conversations.router)

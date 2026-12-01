@@ -7,7 +7,7 @@ const route = useRoute()
 const router = useRouter()
 
 const q = ref(route.query.q || '')
-const scope = ref(route.query.scope || 'all')
+const scope = ref(['all', 'books', 'diseases'].includes(route.query.scope) ? route.query.scope : 'all')
 const hits = ref([])
 const loading = ref(false)
 const error = ref('')
@@ -31,7 +31,6 @@ async function run() {
 }
 
 const pages = computed(() => hits.value.filter((h) => h.type === 'page'))
-const preps = computed(() => hits.value.filter((h) => h.type === 'preparation'))
 const diseases = computed(() => hits.value.filter((h) => h.type === 'disease'))
 
 watch(() => route.query.q, (v) => { if (v && v !== q.value) { q.value = v; run() } })
@@ -47,7 +46,6 @@ if (q.value) run()
       <select v-model="scope" @change="run">
         <option value="all">Везде</option>
         <option value="books">Книги</option>
-        <option value="pharma">Препараты</option>
         <option value="diseases">Болезни</option>
       </select>
       <button class="btn" @click="run">Найти</button>
@@ -65,16 +63,6 @@ if (q.value) run()
             <router-link :to="{ name: 'reader', params: { id: h.source_id }, query: { page: h.page_index } }">
               {{ h.source_title }} → стр. {{ h.page_index + 1 }}
             </router-link>
-            <div class="snippet" v-html="h.snippet"></div>
-          </div>
-        </div>
-      </section>
-
-      <section v-if="preps.length">
-        <h2 class="section-title">Препараты ({{ preps.length }})</h2>
-        <div class="panel">
-          <div v-for="(h, i) in preps" :key="'r' + i" class="hit">
-            <router-link :to="{ name: 'preparation', params: { id: h.ref_id } }">{{ h.title }}</router-link>
             <div class="snippet" v-html="h.snippet"></div>
           </div>
         </div>

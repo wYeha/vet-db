@@ -65,13 +65,21 @@ def get_conversation(conversation_id: int) -> ConversationDetail:
     for r in rows:
         hits_data = _loads(r.get("hits_json")) or []
         usage_data = _loads(r.get("usage_json"))
-        hits = [SearchHit(**h) for h in hits_data if isinstance(h, dict)]
+        # История переживает удаление каталога препаратов: старые хиты не должны
+        # попадать в актуальную SearchHit и ломать загрузку всей беседы.
+        hits = [SearchHit(**h) for h in hits_data
+                if isinstance(h, dict) and h.get("type") != "preparation"]
+        content = r["content"]
+        if not content and not hits and any(
+            isinstance(h, dict) and h.get("type") == "preparation" for h in hits_data
+        ):
+            content = "Результаты каталога препаратов больше недоступны."
         usage = ChatUsage(**usage_data) if isinstance(usage_data, dict) else None
         messages.append(
             ConversationMessage(
                 id=r["id"],
                 role=r["role"],
-                content=r["content"],
+                content=content,
                 hits=hits,
                 usage=usage,
                 created_at=r["created_at"],

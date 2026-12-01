@@ -4,14 +4,15 @@
 лимит петли function-calling, превышение суточного бюджета → 429.
 """
 import json
+from contextlib import nullcontext
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config
+from app import config, history
 from app.main import app
 from app.routers import chat as chat_mod
-from app.schemas import SearchHit
+from app.schemas import ChatRequest, SearchHit
 
 client = TestClient(app)
 
@@ -20,7 +21,9 @@ _ORIG_RUN_SEARCH = chat_mod._run_search
 
 
 @pytest.fixture(autouse=True)
-def _reset_state(monkeypatch):
+def _reset_state(monkeypatch, tmp_path):
+    monkeypatch.setattr(history, "HISTORY_DB_PATH", str(tmp_path / "history.db"))
+    history.init_schema()
     # включаем «сконфигурированный» ассистент и безопасные лимиты по умолчанию
     monkeypatch.setattr(config, "LLM_CONFIGURED", True)
     monkeypatch.setattr(config, "LLM_MAX_TOOL_CALLS", 3)
@@ -39,6 +42,126 @@ def _reset_state(monkeypatch):
         ],
     )
     yield
+
+
+@pytest.fixture
+def _direct_chat(monkeypatch):
+    """Exercise the router without TestClient, production DBs, or HTTP."""
+    monkeypatch.setattr(chat_mod, "connection", lambda: nullcontext(None))
+    monkeypatch.setattr(chat_mod, "_lookup_ontology", lambda *a: [])
+    monkeypatch.setattr(chat_mod, "_persist_history", lambda *a: 0)
+    monkeypatch.setattr(config, "ONTOLOGY_USE_VECTORS", False)
+
+
+@pytest.mark.parametrize("mode", ["ontology", "hybrid"])
+def test_regression_keyword_usage_survives_retrieval_error(monkeypatch, _direct_chat, mode):
+    calls = []
+
+    def keywords(*a, **k):
+        calls.append(True)
+        return _final_msg("термин")
+
+    def fail_retrieval(*a):
+        raise RuntimeError("retrieval failed")
+
+    monkeypatch.setattr(chat_mod.llm, "chat_completion", keywords)
+    monkeypatch.setattr(chat_mod, "_lookup_ontology", fail_retrieval)
+    with pytest.raises(RuntimeError, match="retrieval failed"):
+        chat_mod.chat(ChatRequest(message="вопрос", mode=mode))
+    assert calls == [True]
+    assert chat_mod._budget["tokens"] == 135
+
+
+@pytest.mark.parametrize("tool_mode,successful_calls", [("inline", 1), ("tools", 1), ("tools", 2)])
+def test_regression_paid_usage_survives_later_llm_error(
+    monkeypatch, _direct_chat, tool_mode, successful_calls,
+):
+    monkeypatch.setattr(config, "LLM_TOOL_MODE", tool_mode)
+    calls = []
+
+    def llm_reply(*a, **k):
+        calls.append(True)
+        if len(calls) > successful_calls:
+            raise chat_mod.llm.LLMError("secret provider failure")
+        return _final_msg("термин") if tool_mode == "inline" else _tool_call_msg()
+
+    monkeypatch.setattr(chat_mod.llm, "chat_completion", llm_reply)
+    with pytest.raises(chat_mod.HTTPException) as exc:
+        chat_mod.chat(ChatRequest(message="вопрос", mode=None))
+    assert exc.value.status_code == 502
+    assert "secret" not in exc.value.detail
+    assert len(calls) == successful_calls + 1
+    assert chat_mod._budget["tokens"] == successful_calls * (135 if tool_mode == "inline" else 120)
+
+
+@pytest.mark.parametrize("tool_mode", ["inline", "tools"])
+def test_regression_budget_blocks_next_paid_call(monkeypatch, _direct_chat, tool_mode):
+    monkeypatch.setattr(config, "LLM_TOOL_MODE", tool_mode)
+    monkeypatch.setattr(config, "LLM_DAILY_BUDGET_RUB", .02)
+    calls = []
+
+    def first_reply(*a, **k):
+        calls.append(True)
+        return _final_msg("термин") if tool_mode == "inline" else _tool_call_msg()
+
+    monkeypatch.setattr(chat_mod.llm, "chat_completion", first_reply)
+    for _ in range(2):
+        with pytest.raises(chat_mod.HTTPException) as exc:
+            chat_mod.chat(ChatRequest(message="вопрос", mode=None))
+        assert exc.value.status_code == 429
+    assert calls == [True]
+    assert chat_mod._budget["tokens"] == (135 if tool_mode == "inline" else 120)
+
+
+@pytest.mark.parametrize("tool_mode", ["inline", "tools"])
+def test_regression_success_accounts_once(monkeypatch, _direct_chat, tool_mode):
+    monkeypatch.setattr(config, "LLM_TOOL_MODE", tool_mode)
+    responses = iter([
+        _final_msg("термин") if tool_mode == "inline" else _tool_call_msg(),
+        _final_msg("ответ"),
+    ])
+    monkeypatch.setattr(chat_mod.llm, "chat_completion", lambda *a, **k: next(responses))
+    result = chat_mod.chat(ChatRequest(message="вопрос", mode=None))
+    expected = 270 if tool_mode == "inline" else 255
+    assert result.answer == "ответ" and len(result.hits) == 1
+    assert result.usage.tokens_prompt + result.usage.tokens_completion == expected
+    assert chat_mod._budget["tokens"] == expected
+
+
+def test_regression_removed_pharma_scope_is_empty(monkeypatch):
+    def forbidden(*a, **k):
+        pytest.fail("removed scope must not broaden to books/diseases")
+
+    monkeypatch.setattr(chat_mod, "_search_books", forbidden)
+    monkeypatch.setattr(chat_mod, "_search_diseases", forbidden)
+    assert "pharma" not in chat_mod._SEARCH_TOOL["function"]["parameters"]["properties"]["scope"]["enum"]
+    assert _ORIG_RUN_SEARCH(None, "термин", scope="pharma") == []
+    assert _ORIG_RUN_SEARCH(None, "термин", scope="pharma", or_mode=True) == []
+
+
+@pytest.mark.parametrize("mode,flag", [("hybrid", False), ("ontology", True)])
+@pytest.mark.parametrize("warning", [
+    "embedding_network_error", "embedding_provider_rate_limit", "embedding_budget_exceeded",
+])
+def test_regression_fallback_keeps_response_contract_and_persists_notice(
+    monkeypatch, _direct_chat, mode, flag, warning,
+):
+    from app import vector_refinement
+
+    baseline = [SearchHit(type="page", source_id=1, page_index=4, origin="fulltext")]
+    persisted = []
+    monkeypatch.setattr(config, "ONTOLOGY_USE_VECTORS", flag)
+    monkeypatch.setattr(chat_mod.llm, "chat_completion", lambda *a, **k: _final_msg("термин"))
+    monkeypatch.setattr(chat_mod, "refine_ontology_hits", lambda *a: [])
+    monkeypatch.setattr(chat_mod, "fulltext_fallback_hits", lambda *a, **k: baseline)
+    monkeypatch.setattr(vector_refinement, "refine", lambda *a: (baseline, [warning]))
+    monkeypatch.setattr(chat_mod, "_persist_history", lambda *a: (persisted.append(a) or 42))
+    result = chat_mod.chat(ChatRequest(message="вопрос", mode=mode))
+    assert result.answer == "" and result.hits == baseline
+    assert result.retrieval_warnings == [warning] and result.conversation_id == 42
+    assert result.usage.tokens_prompt == 120 and result.usage.tokens_completion == 15
+    assert result.usage.tool_calls == 1 and chat_mod._budget["tokens"] == 135
+    assert persisted[0][1] == "" and persisted[0][4] == [warning]
 
 
 def _tool_call_msg(q="ампициллин"):

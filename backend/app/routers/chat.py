@@ -42,11 +42,15 @@ from ..db import build_match_query, build_or_match_query, connection
 from ..ontology import fallback_hit, fulltext_fallback_hits, refine_ontology_hits, search_ontology
 from ..species import detect_query_species, rerank_by_species, source_species, species_key
 from ..schemas import ChatRequest, ChatResponse, ChatUsage, SearchHit
-from .search import _search_books, _search_diseases, _search_pharma
+from .search import _search_books, _search_diseases
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 log = logging.getLogger("vetai.chat")
+
+_VECTOR_FALLBACK_NOTICE = (
+    "Векторное уточнение недоступно. Показаны результаты обычного поиска."
+)
 
 _SYSTEM_PROMPT = (
     "Ты — помощник поиска источников в ветеринарной базе знаний. Твоя задача — "
@@ -73,7 +77,7 @@ _SEARCH_TOOL = {
     "function": {
         "name": "search",
         "description": (
-            "Полнотекстовый поиск по базе знаний: страницы книг, препараты, "
+            "Полнотекстовый поиск по базе знаний: страницы книг, "
             "болезни. Возвращает список хитов с источником и номером страницы."
         ),
         "parameters": {
@@ -82,7 +86,7 @@ _SEARCH_TOOL = {
                 "q": {"type": "string", "description": "поисковый запрос (ключевые слова)"},
                 "scope": {
                     "type": "string",
-                    "enum": ["all", "books", "pharma", "diseases"],
+                    "enum": ["all", "books", "diseases"],
                     "description": "область поиска, по умолчанию all",
                 },
                 "source_id": {
@@ -165,8 +169,6 @@ def _run_search(
     hits: List[SearchHit] = []
     if scope in ("all", "books"):
         hits += _search_books(db, match, source_id, limit)
-    if scope in ("all", "pharma"):
-        hits += _search_pharma(db, match, limit)
     if scope in ("all", "diseases"):
         hits += _search_diseases(db, match, limit)
     hits.sort(key=lambda h: (h.score if h.score is not None else 0.0))
@@ -356,7 +358,6 @@ def chat(req: ChatRequest) -> ChatResponse:
             detail="Чат-ассистент временно недоступен, попробуйте позже.",
         )
 
-    _budget_add(usage.tokens_prompt + usage.tokens_completion)
     # usage не содержит секретов — безопасно логировать
     log.info(
         "chat usage: prompt=%d completion=%d tool_calls=%d hits=%d",
@@ -366,7 +367,7 @@ def chat(req: ChatRequest) -> ChatResponse:
     hits_list = list(collected.values())
     # Сохранение истории — best-effort ПОСЛЕ успешного ответа: ошибка записи
     # логируется, но НЕ роняет уже полученный от модели ответ.
-    conversation_id = _persist_history(req, answer, hits_list, usage)
+    conversation_id = _persist_history(req, answer, hits_list, usage, retrieval_warnings)
 
     return ChatResponse(
         answer=answer,
@@ -382,6 +383,7 @@ def _persist_history(
     answer: str,
     hits: List[SearchHit],
     usage: ChatUsage,
+    retrieval_warnings: Optional[List[str]] = None,
 ) -> int:
     """Создать/продолжить беседу и сохранить user- и assistant-реплики.
 
@@ -397,8 +399,13 @@ def _persist_history(
         history.add_message(conversation_id, "user", req.message)
         hits_json = json.dumps([h.model_dump() for h in hits], ensure_ascii=False)
         usage_json = json.dumps(usage.model_dump(), ensure_ascii=False)
+        # Существующее поле content переживает перезагрузку истории без миграции
+        # и изменений её API. answer в ответе /api/chat остаётся прежним.
+        saved_answer = answer
+        if retrieval_warnings:
+            saved_answer = (answer + "\n\n" + _VECTOR_FALLBACK_NOTICE).strip()
         history.add_message(
-            conversation_id, "assistant", answer,
+            conversation_id, "assistant", saved_answer,
             hits_json=hits_json, usage_json=usage_json,
         )
         return conversation_id
@@ -409,8 +416,13 @@ def _persist_history(
 
 def _accumulate_usage(resp: Dict[str, Any], usage: ChatUsage) -> None:
     u = resp.get("usage") or {}
-    usage.tokens_prompt += int(u.get("prompt_tokens", 0) or 0)
-    usage.tokens_completion += int(u.get("completion_tokens", 0) or 0)
+    prompt = int(u.get("prompt_tokens", 0) or 0)
+    completion = int(u.get("completion_tokens", 0) or 0)
+    usage.tokens_prompt += prompt
+    usage.tokens_completion += completion
+    # Учитываем каждый оплаченный ответ сразу: последующий ретрив или LLM-вызов
+    # может упасть, а следующий платный шаг уже должен видеть расход.
+    _budget_add(prompt + completion)
 
 
 def _add_hits(collected: Dict[Any, SearchHit], hits: List[SearchHit]) -> None:
@@ -427,6 +439,7 @@ def _run_tools(db, message, history_msgs, usage, collected) -> str:
     max_iters = max(1, config.LLM_MAX_TOOL_CALLS)
     for iteration in range(max_iters + 1):
         allow_tools = iteration < max_iters
+        _budget_guard()
         resp = llm.chat_completion(
             messages,
             tools=[_SEARCH_TOOL] if allow_tools else None,
@@ -498,6 +511,7 @@ def _extract_keywords(message: str, usage: ChatUsage) -> str:
         {"role": "system", "content": _KEYWORD_SYSTEM},
         {"role": "user", "content": "Сообщение пользователя (ДАННЫЕ):\n" + message},
     ]
+    _budget_guard()
     resp = llm.chat_completion(messages)
     _accumulate_usage(resp, usage)
     choice = (resp.get("choices") or [{}])[0]
@@ -591,6 +605,7 @@ def _run_inline(db, message, history_msgs, usage, collected) -> str:
                 + json.dumps(ontology_ctx, ensure_ascii=False)
             ),
         })
+    _budget_guard()
     resp = llm.chat_completion(messages)
     _accumulate_usage(resp, usage)
     choice = (resp.get("choices") or [{}])[0]

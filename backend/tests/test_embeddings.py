@@ -92,6 +92,36 @@ def test_timeout_single_reservation(embedding_config, monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("failure,code", [
+    ("timeout", "embedding_network_error"),
+    ("rate_limit", "embedding_provider_rate_limit"),
+])
+def test_failed_attempt_keeps_reservation_and_next_request_stays_offline(
+    embedding_config, monkeypatch, failure, code,
+):
+    monkeypatch.setattr(config, "EMBEDDING_DAILY_REQUEST_LIMIT", 1)
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("sensitive provider details", request=request)
+        return httpx.Response(429, text="sensitive provider details")
+
+    transport(monkeypatch, handle)
+    with pytest.raises(embeddings.EmbeddingError) as first:
+        embeddings.embed_query("query")
+    assert first.value.code == code
+    with pytest.raises(embeddings.EmbeddingError, match="embedding_budget_exceeded"):
+        embeddings.embed_query("query")
+    assert len(calls) == 1 and not embeddings._cache
+    with sqlite3.connect(config.EMBEDDING_BUDGET_DB_PATH) as cx:
+        attempts, reserved, actual = cx.execute(
+            "SELECT attempts,reserved_rub,actual_tokens FROM embedding_budget_daily"
+        ).fetchone()
+    assert attempts == 1 and reserved > 0 and actual == 0
+
+
 @pytest.mark.parametrize("setting,value", [("EMBEDDING_DAILY_BUDGET_RUB", 0), ("EMBEDDING_RUB_PER_1K_TOKENS", 0),
     ("EMBEDDING_API_KEY", ""), ("EMBEDDING_MODEL", "chat-model")])
 def test_unconfigured_never_calls_http(embedding_config, monkeypatch, setting, value):

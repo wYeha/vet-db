@@ -4,6 +4,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
+from botocore.exceptions import BotoCoreError, ClientError
 
 from ..db import get_db, like_escape
 from .. import s3
@@ -122,4 +123,26 @@ def get_pdf(source_id: int, db: sqlite3.Connection = Depends(get_db)):
         url = s3.presign_pdf(r["pdf_s3key"])
     except s3.S3NotConfigured:
         raise HTTPException(status_code=503, detail="S3 is not configured (AK/SK missing)")
+    except (BotoCoreError, ClientError):
+        raise HTTPException(status_code=502, detail="PDF storage is unavailable") from None
+    return RedirectResponse(url, status_code=302)
+
+
+@router.get("/{source_id}/image")
+def get_image(source_id: int, filename: str, db: sqlite3.Connection = Depends(get_db)):
+    try:
+        s3.image_content_type(filename)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid image filename") from None
+    row = db.execute("SELECT slug FROM sources WHERE id = ?", (source_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="source not found")
+    try:
+        url = s3.presign_image(row["slug"], filename)
+    except s3.ImageNotFound:
+        raise HTTPException(status_code=404, detail="image not found") from None
+    except s3.S3NotConfigured:
+        raise HTTPException(status_code=503, detail="S3 is not configured") from None
+    except (BotoCoreError, ClientError):
+        raise HTTPException(status_code=502, detail="image storage is unavailable") from None
     return RedirectResponse(url, status_code=302)

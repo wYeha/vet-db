@@ -72,11 +72,16 @@ function buildHistory() {
 }
 
 function mapMessages(rows) {
-  return (rows || []).map((m) => ({
-    role: m.role,
-    text: m.content || '',
-    hits: m.hits || [],
-  }))
+  return (rows || []).map((m) => {
+    const storedHits = m.hits || []
+    const hits = storedHits.filter((h) => h.type !== 'preparation')
+    const removedOnly = storedHits.length > 0 && hits.length === 0
+    return {
+      role: m.role,
+      text: m.content || (removedOnly ? 'Результаты каталога препаратов больше недоступны.' : ''),
+      hits,
+    }
+  })
 }
 
 async function openConversation(id, scroll = true) {
@@ -115,7 +120,7 @@ async function send() {
       role: 'assistant',
       text: res.answer || '',
       hits: res.hits || [],
-      vectorFallback: props.mode === 'hybrid' && (res.retrieval_warnings || []).length > 0,
+      vectorFallback: (res.retrieval_warnings || []).length > 0,
     })
     if (res.conversation_id) {
       setConversationId(res.conversation_id)
@@ -136,7 +141,6 @@ function hitLink(h) {
   if (h.type === 'page') {
     return { name: 'reader', params: { id: h.source_id }, query: { page: h.page_index } }
   }
-  if (h.type === 'preparation') return { name: 'preparation', params: { id: h.ref_id } }
   if (h.type === 'disease') return { name: 'disease', params: { id: h.ref_id } }
   return { name: 'home' }
 }
@@ -233,7 +237,7 @@ const clearButtons = [
             <div class="bubble">
               <div v-if="m.text" class="msg-text">{{ m.text }}</div>
               <div v-if="m.vectorFallback" class="msg-text muted">
-                Векторное уточнение недоступно. Показаны результаты поиска по онтологии.
+                Векторное уточнение недоступно. Показаны результаты обычного поиска.
               </div>
               <div v-if="m.hits && m.hits.length" class="chat-hits">
                 <div v-for="(h, j) in m.hits" :key="j" class="hit">

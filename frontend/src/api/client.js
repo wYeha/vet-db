@@ -47,9 +47,6 @@ export const api = {
   // search
   search: (params) => get('/api/search', params),
   vectorSearch: ({ q, limit = 20, source_id }) => post('/api/vector-search', { q, limit, source_id }),
-  // preparations
-  preparations: (params) => get('/api/preparations', params),
-  preparation: (id) => get(`/api/preparations/${id}`),
   // diseases
   diseases: (params) => get('/api/diseases', params),
   disease: (id) => get(`/api/diseases/${id}`),

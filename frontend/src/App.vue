@@ -26,7 +26,6 @@ function submitSearch() {
       <router-link to="/" class="brand">VetAI · База знаний</router-link>
       <nav class="nav">
         <router-link to="/">Источники</router-link>
-        <router-link to="/pharma">Фарма</router-link>
         <router-link to="/diseases">Диагностика</router-link>
         <router-link to="/search">Полнотекст</router-link>
         <router-link
