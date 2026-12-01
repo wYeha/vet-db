@@ -39,6 +39,7 @@ function submitSearch() {
           title="Онтология-чат появится после подключения ключа модели"
         >Онтология</span>
         <router-link to="/vector">Вектор</router-link>
+        <router-link to="/hybrid">Гибрид</router-link>
       </nav>
       <form class="global-search" @submit.prevent="submitSearch">
         <input v-model="q" type="search" placeholder="Глобальный поиск…" />

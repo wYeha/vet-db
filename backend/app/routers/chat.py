@@ -10,6 +10,7 @@
   `SearchHit(type="page")` для плашек-ссылок в читалку. При пустой онтологии —
   запасной полнотекстовый путь (`origin="fulltext"`). Обычный вызов `/api/chat`
   без `mode` идёт именно сюда.
+- `mode="hybrid"` — онтология с векторным и полнотекстовым уточнением.
 - `mode="vector"` — заглушка: сразу **501** ДО бюджет-гарда и любого вызова LLM
   (векторный поиск не реализован, бюджет не тратим).
 - `mode=None` (без значения) — старый путь поверх контентного FTS: модель формулирует
@@ -243,7 +244,7 @@ def _ontology_row_to_hit(o: Dict[str, Any]) -> SearchHit:
     return fallback_hit(o)
 
 
-def _run_ontology(db, message, history_msgs, usage, collected, warnings=None) -> str:
+def _run_ontology(db, message, history_msgs, usage, collected, warnings=None, *, hybrid=False) -> str:
     """Онтология-режим: ретрив по онтологии + уточнение страницы (без новых LLM).
 
     Модель НЕ пишет выводов по прочитанному — только помогает превратить фразу в
@@ -292,7 +293,7 @@ def _run_ontology(db, message, history_msgs, usage, collected, warnings=None) ->
             hits = []
     else:
         hits = rerank_by_species(hits, q_species, src_species)
-    if config.ONTOLOGY_USE_VECTORS:
+    if hybrid or config.ONTOLOGY_USE_VECTORS:
         from ..vector_refinement import refine
         hits, vector_warnings = refine(db, rows, keywords, message, hits)
         if warnings is not None:
@@ -337,8 +338,11 @@ def chat(req: ChatRequest) -> ChatResponse:
 
     try:
         with connection() as db:
-            if req.mode == "ontology":
-                answer = _run_ontology(db, req.message, history_msgs, usage, collected, retrieval_warnings)
+            if req.mode in ("ontology", "hybrid"):
+                answer = _run_ontology(
+                    db, req.message, history_msgs, usage, collected, retrieval_warnings,
+                    hybrid=req.mode == "hybrid",
+                )
             elif config.LLM_TOOL_MODE == "inline":
                 answer = _run_inline(db, req.message, history_msgs, usage, collected)
             else:

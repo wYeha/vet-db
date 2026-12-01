@@ -341,6 +341,31 @@ def test_vector_mode_returns_501_before_llm_and_budget(monkeypatch):
     assert "вектор" in r.json()["detail"].lower()
 
 
+def test_explicit_hybrid_mode_uses_refinement_with_ontology_flag_off(monkeypatch):
+    from app import vector_refinement
+
+    monkeypatch.setattr(config, "ONTOLOGY_USE_VECTORS", False)
+    monkeypatch.setattr(chat_mod, "_extract_keywords", lambda *_: "ключевые слова")
+    monkeypatch.setattr(chat_mod, "_lookup_ontology", lambda *_: [])
+    monkeypatch.setattr(chat_mod, "_persist_history", lambda *a, **k: 0)
+    calls = []
+
+    def refine(db, rows, keywords, message, baseline):
+        calls.append((keywords, message))
+        return baseline, ["embedding_network_error"]
+
+    monkeypatch.setattr(vector_refinement, "refine", refine)
+    request = {"message": "Контрольный запрос"}
+    ordinary = client.post("/api/chat", json={**request, "mode": "ontology"})
+    assert ordinary.status_code == 200
+    assert calls == []
+    hybrid = client.post("/api/chat", json={**request, "mode": "hybrid"})
+    assert hybrid.status_code == 200
+    assert calls == [("ключевые слова", request["message"])]
+    assert hybrid.json()["answer"] == ""
+    assert hybrid.json()["retrieval_warnings"] == ["embedding_network_error"]
+
+
 def test_ontology_mode_uses_search_ontology_not_fts(monkeypatch):
     # Онтология-режим: ретрив ТОЛЬКО по search_ontology, контентный _run_search не зовём.
     # Модель зовётся ОДИН раз (только ключевые слова); выводов не пишет, ответ пустой.

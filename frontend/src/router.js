@@ -9,6 +9,7 @@ import DiseasesView from './views/DiseasesView.vue'
 import DiseaseView from './views/DiseaseView.vue'
 import OntologyView from './views/OntologyView.vue'
 import VectorView from './views/VectorView.vue'
+import HybridView from './views/HybridView.vue'
 
 const routes = [
   { path: '/', name: 'home', component: HomeView },
@@ -20,6 +21,7 @@ const routes = [
   { path: '/diseases/:id', name: 'disease', component: DiseaseView, props: true },
   { path: '/ontology', name: 'ontology', component: OntologyView },
   { path: '/vector', name: 'vector', component: VectorView },
+  { path: '/hybrid', name: 'hybrid', component: HybridView },
 ]
 
 export const router = createRouter({

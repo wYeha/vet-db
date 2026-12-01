@@ -109,7 +109,7 @@ class ChatRequest(BaseModel):
     conversation_id: Optional[int] = None
     # Режим ретрива: "ontology" — навигация по онтологии через LLM (по умолчанию);
     # "vector" — заглушка (эндпоинт вернёт 501 до вызова LLM, бюджет не тратится).
-    mode: Optional[Literal["ontology", "vector"]] = "ontology"
+    mode: Optional[Literal["ontology", "hybrid", "vector"]] = "ontology"
 
 
 class ChatUsage(BaseModel):

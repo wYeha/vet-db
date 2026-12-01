@@ -115,6 +115,7 @@ async function send() {
       role: 'assistant',
       text: res.answer || '',
       hits: res.hits || [],
+      vectorFallback: props.mode === 'hybrid' && (res.retrieval_warnings || []).length > 0,
     })
     if (res.conversation_id) {
       setConversationId(res.conversation_id)
@@ -231,6 +232,9 @@ const clearButtons = [
           <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role, { error: m.error }]">
             <div class="bubble">
               <div v-if="m.text" class="msg-text">{{ m.text }}</div>
+              <div v-if="m.vectorFallback" class="msg-text muted">
+                Векторное уточнение недоступно. Показаны результаты поиска по онтологии.
+              </div>
               <div v-if="m.hits && m.hits.length" class="chat-hits">
                 <div v-for="(h, j) in m.hits" :key="j" class="hit">
                   <router-link :to="hitLink(h)">{{ hitTitle(h) }}</router-link>
