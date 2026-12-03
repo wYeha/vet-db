@@ -28,16 +28,14 @@
 """
 from __future__ import annotations
 
-import datetime
 import json
 import logging
 import sqlite3
-import threading
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 
-from .. import config, history, llm
+from .. import config, history, llm, llm_budget
 from ..db import build_match_query, build_or_match_query, connection
 from ..ontology import fallback_hit, fulltext_fallback_hits, refine_ontology_hits, search_ontology
 from ..species import detect_query_species, rerank_by_species, source_species, species_key
@@ -102,46 +100,6 @@ _SEARCH_TOOL = {
         },
     },
 }
-
-
-# --- Суточный бюджет-гард --------------------------------------------------
-# Грубый учёт в памяти процесса: суммарные токены за календарный день переводим
-# в рубли по LLM_RUB_PER_1K_TOKENS и сравниваем с LLM_DAILY_BUDGET_RUB.
-_budget_lock = threading.Lock()
-_budget: Dict[str, Any] = {"date": None, "tokens": 0}
-
-
-def _today() -> str:
-    return datetime.date.today().isoformat()
-
-
-def _budget_spent_rub(tokens: int) -> float:
-    return tokens / 1000.0 * config.LLM_RUB_PER_1K_TOKENS
-
-
-def _budget_guard() -> None:
-    """Бросает 429, если суточный бюджет уже исчерпан."""
-    with _budget_lock:
-        if _budget["date"] != _today():
-            _budget["date"] = _today()
-            _budget["tokens"] = 0
-        spent = _budget_spent_rub(_budget["tokens"])
-        if spent >= config.LLM_DAILY_BUDGET_RUB:
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    "Суточный бюджет чат-ассистента исчерпан, попробуйте завтра "
-                    f"(лимит {config.LLM_DAILY_BUDGET_RUB:.0f} ₽/день)."
-                ),
-            )
-
-
-def _budget_add(tokens: int) -> None:
-    with _budget_lock:
-        if _budget["date"] != _today():
-            _budget["date"] = _today()
-            _budget["tokens"] = 0
-        _budget["tokens"] += max(0, int(tokens))
 
 
 # --- Retrieval (переиспользуем FTS из search.py) ---------------------------
@@ -334,8 +292,6 @@ def chat(req: ChatRequest) -> ChatResponse:
             detail="Чат-ассистент не сконфигурирован (LLM_* не заданы).",
         )
 
-    _budget_guard()
-
     history_msgs: List[Dict[str, Any]] = []
     for m in (req.history or []):
         history_msgs.append({"role": m.role, "content": m.content})
@@ -355,6 +311,10 @@ def chat(req: ChatRequest) -> ChatResponse:
                 answer = _run_inline(db, req.message, history_msgs, usage, collected)
             else:
                 answer = _run_tools(db, req.message, history_msgs, usage, collected)
+    except llm_budget.LLMBudgetExceeded:
+        raise HTTPException(status_code=429, detail="Суточный бюджет чат-ассистента исчерпан, попробуйте завтра.") from None
+    except llm_budget.LLMBudgetError:
+        raise HTTPException(status_code=503, detail="Учёт бюджета чат-ассистента временно недоступен.") from None
     except llm.LLMError as exc:
         # Сеть/таймаут/5xx/4xx провайдера — не роняем 500, отдаём чистый 502
         # без внутренних деталей. Тело/заголовки провайдера наружу не уходят.
@@ -431,9 +391,6 @@ def _accumulate_usage(resp: Dict[str, Any], usage: ChatUsage) -> None:
     completion = int(u.get("completion_tokens", 0) or 0)
     usage.tokens_prompt += prompt
     usage.tokens_completion += completion
-    # Учитываем каждый оплаченный ответ сразу: последующий ретрив или LLM-вызов
-    # может упасть, а следующий платный шаг уже должен видеть расход.
-    _budget_add(prompt + completion)
 
 
 def _add_hits(collected: Dict[Any, SearchHit], hits: List[SearchHit]) -> None:
@@ -450,7 +407,6 @@ def _run_tools(db, message, history_msgs, usage, collected) -> str:
     max_iters = max(1, config.LLM_MAX_TOOL_CALLS)
     for iteration in range(max_iters + 1):
         allow_tools = iteration < max_iters
-        _budget_guard()
         resp = llm.chat_completion(
             messages,
             tools=[_SEARCH_TOOL] if allow_tools else None,
@@ -522,7 +478,6 @@ def _extract_keywords(message: str, usage: ChatUsage) -> str:
         {"role": "system", "content": _KEYWORD_SYSTEM},
         {"role": "user", "content": "Сообщение пользователя (ДАННЫЕ):\n" + message},
     ]
-    _budget_guard()
     resp = llm.chat_completion(messages)
     _accumulate_usage(resp, usage)
     choice = (resp.get("choices") or [{}])[0]
@@ -616,7 +571,6 @@ def _run_inline(db, message, history_msgs, usage, collected) -> str:
                 + json.dumps(ontology_ctx, ensure_ascii=False)
             ),
         })
-    _budget_guard()
     resp = llm.chat_completion(messages)
     _accumulate_usage(resp, usage)
     choice = (resp.get("choices") or [{}])[0]

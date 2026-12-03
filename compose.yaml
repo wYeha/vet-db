@@ -1,0 +1,33 @@
+services:
+  ui:
+    build: .
+    image: vetai:local
+    env_file: ${VETAI_ENV_FILE:-backend/.env}
+    environment: &runtime
+      DB_PATH: /app/data/index.db
+      HISTORY_DB_PATH: /app/data/history.db
+      VECTOR_DB_PATH: /app/data/vectors.db
+      EMBEDDING_BUDGET_DB_PATH: /app/data/embedding_budget.db
+      RERANK_BUDGET_DB_PATH: /app/data/rerank_budget.db
+      LLM_BUDGET_DB_PATH: /app/data/llm_budget.db
+      VETAI_API_DB_PATH: /app/data/api_access.db
+    volumes:
+      - ./data:/app/data
+      - ./data/index.db:/app/data/index.db:ro
+      - ./data/vectors.db:/app/data/vectors.db:ro
+    ports:
+      - "127.0.0.1:8011:8000"
+    restart: unless-stopped
+  agent-api:
+    image: vetai:local
+    build: .
+    command: ["python", "-m", "uvicorn", "app.external_main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: ${VETAI_ENV_FILE:-backend/.env}
+    environment: *runtime
+    volumes:
+      - ./data:/app/data
+      - ./data/index.db:/app/data/index.db:ro
+      - ./data/vectors.db:/app/data/vectors.db:ro
+    ports:
+      - "127.0.0.1:8012:8000"
+    restart: unless-stopped

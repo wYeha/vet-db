@@ -212,14 +212,22 @@ def test_main_no_longer_mounts_catalog():
 @pytest.mark.parametrize("args", [["preparations"], ["preparation", "1"],
                                   ["search", "Ampicillin", "--scope", "pharma"]])
 def test_skill_rejects_retired_calls(args, monkeypatch):
-    monkeypatch.setattr(vetdb, "_get", lambda *a, **k: pytest.fail("Retired command reached API"))
+    monkeypatch.setattr(vetdb, "urlopen", lambda *a, **k: pytest.fail("Retired command reached API"))
     with pytest.raises(SystemExit) as exc:
         vetdb.main(args)
     assert exc.value.code == 2
 
 
 def test_skill_still_searches_drugs_in_books(monkeypatch):
+    import io
+    import json
     calls = []
-    monkeypatch.setattr(vetdb, "_get", lambda *a: calls.append(a) or [])
-    vetdb.main(["search", "Ampicillin", "--scope", "books"])
-    assert calls == [("/api/search", {"q": "Ampicillin", "scope": "books", "source_id": None, "limit": 20})]
+    monkeypatch.setenv("VETDB_API_KEY", "test-key")
+    monkeypatch.setenv("VETDB_API_BASE", "http://api.example")
+    def opened(request, timeout):
+        calls.append(request)
+        return io.BytesIO(b'{"results":[]}')
+    monkeypatch.setattr(vetdb, "urlopen", opened)
+    vetdb.main(["search", "Ampicillin", "--limit", "5"])
+    assert calls[0].full_url == "http://api.example/api/v1/retrieve"
+    assert json.loads(calls[0].data) == {"query": "Ampicillin", "limit": 5}

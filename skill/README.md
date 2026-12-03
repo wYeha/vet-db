@@ -1,74 +1,18 @@
-# VetDB skill — подключение
+# Подключение VetAI из другого проекта
 
-Навык `vetdb` даёт внешнему агенту (opencode / Cursor / Codex и т.п.) поиск по
-базе знаний VetAI через REST API (SPEC §4). Аутентификации нет — это внутренний
-инструмент; секретов навык не содержит.
+Требуется запущенный внешний сервер `app.external_main:app` и проектный ключ.
+Подробнее: [docs/EXTERNAL_API.md](../docs/EXTERNAL_API.md).
 
-## Настройка
+В окружении вызывающего проекта задайте `VETDB_API_BASE` (например локальный
+http://127.0.0.1:8012) и `VETDB_API_KEY_FILE` — путь к приватному файлу ключа.
+Либо используйте `VETDB_API_KEY`. Не передавайте ключ аргументом командной строки.
 
-Единственный параметр — базовый URL API в переменной окружения:
-
-```bash
-export VETDB_API_BASE=http://localhost:8011   # адрес запущенного backend
+```sh
+python skill/vetdb.py search "Профилактика аскаридоза у свиней" --limit 3
+python skill/vetdb.py page 15 232
 ```
 
-Backend поднимается из `backend/` (см. `backend/README.md`):
-
-```bash
-cd backend
-uvicorn app.main:app --port 8011
-```
-
-Проверка живости:
-
-```bash
-curl -s "$VETDB_API_BASE/api/health"
-```
-
-## Примеры curl
-
-Поиск источников:
-
-```bash
-curl -s "$VETDB_API_BASE/api/search?q=парвовироз&scope=all&limit=10"
-```
-
-Поиск только по книгам, в пределах одной книги:
-
-```bash
-curl -s "$VETDB_API_BASE/api/search?q=дегидратация&scope=books&source_id=1"
-```
-
-Препараты и фармакология ищутся в тексте книг через `scope=books`.
-
-Оглавление и текст страницы (page_index 0-based):
-
-```bash
-curl -s "$VETDB_API_BASE/api/sources/1/toc"
-curl -s "$VETDB_API_BASE/api/sources/1/pages/4"
-```
-
-Болезни:
-
-```bash
-curl -s "$VETDB_API_BASE/api/diseases"
-curl -s "$VETDB_API_BASE/api/diseases/3"
-```
-
-## CLI-обёртка (опционально)
-
-`vetdb.py` — тонкий argparse-клиент над теми же эндпоинтами, вывод — JSON:
-
-```bash
-export VETDB_API_BASE=http://localhost:8011
-python skill/vetdb.py search "парвовироз" --scope books --limit 5
-python skill/vetdb.py sources --q инфекц
-python skill/vetdb.py toc 1
-python skill/vetdb.py page 1 4
-```
-
-## Ограничения
-
-- Поиск только `mode=keyword` (FTS5). `semantic`/`hybrid` пока не реализованы
-  (эндпоинт вернёт 501).
-- Навык только находит и цитирует источники; выводы агент делает сам.
+CLI теперь использует полный гибридный v1 API. Старый keyword-only контракт
+`search --scope ...` и disease-команды заменены интерфейсом чтения источников.
+Внутренние REST endpoints для UI существуют отдельно и не публикуются наружу.
+Это HTTP API, MCP пока не реализуется.

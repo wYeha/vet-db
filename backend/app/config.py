@@ -75,6 +75,9 @@ LLM_MAX_TOOL_CALLS = int(os.environ.get("LLM_MAX_TOOL_CALLS", "3"))
 LLM_TOOL_MODE = os.environ.get("LLM_TOOL_MODE", "inline")
 # Суточный бюджет в рублях (грубый гард по числу запросов/токенов).
 LLM_DAILY_BUDGET_RUB = float(os.environ.get("LLM_DAILY_BUDGET_RUB", "100"))
+LLM_BUDGET_DB_PATH = os.environ.get(
+    "LLM_BUDGET_DB_PATH", os.path.join(os.path.dirname(HISTORY_DB_PATH), "llm_budget.db")
+)
 # Грубая оценка стоимости 1К токенов (руб.) — для суточного гарда.
 LLM_RUB_PER_1K_TOKENS = float(os.environ.get("LLM_RUB_PER_1K_TOKENS", "0.2"))
 # Подмешивать ли карту онтологии (смысловые аннотации книг/глав) в inline-чат.

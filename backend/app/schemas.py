@@ -35,6 +35,8 @@ class PageDetail(BaseModel):
     page_index: int
     markdown: str
     num_pages: Optional[int] = None
+    source_url: Optional[str] = None
+    source_title: Optional[str] = None
 
 
 class SearchHit(BaseModel):

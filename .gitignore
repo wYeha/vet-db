@@ -13,6 +13,7 @@ data/vector-dumps/
 data/hybrid-evaluation/
 data/pytest-*/
 data/dump-cache/
+data/article-links-cache/
 data/*.vector-build*
 data/vector-*.json
 data/vectors-*.json
@@ -26,3 +27,6 @@ dist/
 # Env / secrets
 .env
 *.local
+
+# Source metadata import reports (local audit artifacts)
+data/article-links-*.json

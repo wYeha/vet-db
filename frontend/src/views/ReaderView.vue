@@ -12,6 +12,8 @@ const source = ref(null)
 const toc = ref([])
 const pageIndex = ref(0)
 const markdown = ref('')
+const pageSourceUrl = ref(null)
+const pageSourceTitle = ref(null)
 const numPages = ref(0)
 const loading = ref(true)
 const error = ref('')
@@ -57,10 +59,15 @@ async function loadPage(idx) {
   const sourceVersion = sourceRequest
   const isCurrent = () => request === pageRequest && sourceVersion === sourceRequest && sourceId === props.id
   error.value = ''
+  pageSourceUrl.value = null
+  pageSourceTitle.value = null
   try {
     const p = await api.page(sourceId, idx)
     if (!isCurrent()) return
     markdown.value = p.markdown
+    // Only ordinary web links can be opened from imported page metadata.
+    pageSourceUrl.value = /^https?:\/\//i.test(p.source_url || '') ? p.source_url : null
+    pageSourceTitle.value = p.source_title || null
     pageIndex.value = p.page_index
     numPages.value = p.num_pages || numPages.value
   } catch (e) {
@@ -155,6 +162,9 @@ watch([() => props.id, () => route.query.page], ([id], [previousId]) => {
           </span>
           <button class="btn secondary" :disabled="pageIndex >= numPages - 1" @click="next">Вперёд ›</button>
         </div>
+        <p v-if="pageSourceUrl">
+          <a :href="pageSourceUrl" target="_blank" rel="noopener noreferrer">Оригинал статьи<span v-if="pageSourceTitle">: {{ pageSourceTitle }}</span> ↗</a>
+        </p>
         <MarkdownView :source="markdown" :source-id="props.id" :highlight="highlight" />
       </div>
     </div>

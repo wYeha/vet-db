@@ -1,8 +1,8 @@
 """Эндпоинты источников: список, карточка, оглавление, страницы, PDF."""
 import sqlite3
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from botocore.exceptions import BotoCoreError, ClientError
 
@@ -17,6 +17,8 @@ router = APIRouter(prefix="/api/sources", tags=["sources"])
 def list_sources(
     q: Optional[str] = None,
     db: sqlite3.Connection = Depends(get_db),
+    limit: Annotated[Optional[int], Query(ge=1, le=500)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
     sql = (
         "SELECT id, slug, title, num_pages, "
@@ -26,7 +28,10 @@ def list_sources(
     if q:
         sql += " AND ulower(title) LIKE ulower(?) ESCAPE '\\'"
         args.append(f"%{like_escape(q)}%")
-    sql += " ORDER BY title"
+    sql += " ORDER BY title, id"
+    if limit is not None or offset:
+        sql += " LIMIT ? OFFSET ?"
+        args.extend([limit if limit is not None else -1, offset])
     rows = db.execute(sql, args).fetchall()
     return [
         SourceListItem(
@@ -104,11 +109,22 @@ def get_page(source_id: int, index: int, db: sqlite3.Connection = Depends(get_db
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="page index out of range")
+    # Legacy indexes have no per-page metadata table. Do not mask other SQL errors.
+    link = None
+    if db.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='page_source_urls'"
+    ).fetchone():
+        link = db.execute(
+            "SELECT url, title FROM page_source_urls WHERE source_id=? AND page_index=?",
+            (source_id, index),
+        ).fetchone()
     return PageDetail(
         source_id=source_id,
         page_index=index,
         markdown=row["markdown"] or "",
         num_pages=src["num_pages"],
+        source_url=link["url"] if link else None,
+        source_title=link["title"] if link else None,
     )
 
 

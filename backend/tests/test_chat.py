@@ -4,12 +4,17 @@
 лимит петли function-calling, превышение суточного бюджета → 429.
 """
 import json
+import os
+import sqlite3
 from contextlib import nullcontext
 
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, history
+from app import config, db as index_db, history, llm_budget
 from app.main import app
 from app.routers import chat as chat_mod
 from app.schemas import ChatRequest, SearchHit
@@ -22,6 +27,29 @@ _ORIG_RUN_SEARCH = chat_mod._run_search
 
 @pytest.fixture(autouse=True)
 def _reset_state(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "LLM_BUDGET_DB_PATH", str(tmp_path / "llm_budget.db"))
+    monkeypatch.setattr(config, "HISTORY_DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.setattr(config, "VECTOR_DB_PATH", str(tmp_path / "vectors.db"))
+    monkeypatch.setattr(config, "EMBEDDING_BUDGET_DB_PATH", str(tmp_path / "embedding.db"))
+    monkeypatch.setattr(config, "RERANK_BUDGET_DB_PATH", str(tmp_path / "rerank.db"))
+    monkeypatch.setattr(config, "ONTOLOGY_USE_VECTORS", False)
+    monkeypatch.setattr(config, "RERANK_ENABLED", False)
+    monkeypatch.setattr(config, "LLM_BASE_URL", "https://llm.invalid")
+    monkeypatch.setattr(config, "LLM_API_KEY", "test-key")
+    monkeypatch.setattr(config, "LLM_MODEL", "test-model")
+    monkeypatch.setattr(config, "LLM_MAX_TOKENS", 700)
+    # A tiny empty corpus exercises SQL paths without reading a production DB.
+    path = str(tmp_path / "index.db")
+    monkeypatch.setattr(config, "DB_PATH", path)
+    monkeypatch.setattr(index_db, "DB_PATH", path)
+    with sqlite3.connect(path) as cx:
+        cx.executescript("""
+            CREATE TABLE sources(id INTEGER PRIMARY KEY, title TEXT, description TEXT, num_pages INTEGER);
+            CREATE VIRTUAL TABLE pages_fts USING fts5(markdown,source_id UNINDEXED,source_title UNINDEXED,page_index UNINDEXED);
+            CREATE VIRTUAL TABLE diseases_fts USING fts5(name,body,disease_id UNINDEXED);
+            CREATE VIRTUAL TABLE ontology_fts USING fts5(chapter_title,summary,source_id UNINDEXED,
+                source_slug UNINDEXED,source_title UNINDEXED,page_index UNINDEXED,kind UNINDEXED);
+        """)
     monkeypatch.setattr(history, "HISTORY_DB_PATH", str(tmp_path / "history.db"))
     history.init_schema()
     # включаем «сконфигурированный» ассистент и безопасные лимиты по умолчанию
@@ -30,9 +58,6 @@ def _reset_state(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LLM_TOOL_MODE", "tools")
     monkeypatch.setattr(config, "LLM_DAILY_BUDGET_RUB", 100.0)
     monkeypatch.setattr(config, "LLM_RUB_PER_1K_TOKENS", 0.2)
-    # сброс суточного бюджета между тестами
-    chat_mod._budget["date"] = None
-    chat_mod._budget["tokens"] = 0
     # детерминированный поиск, не зависящий от содержимого БД
     monkeypatch.setattr(
         chat_mod, "_run_search",
@@ -42,6 +67,24 @@ def _reset_state(monkeypatch, tmp_path):
         ],
     )
     yield
+
+
+def _transport(monkeypatch, reply):
+    """Keep the real transport/budget; substitute only the HTTP boundary."""
+    client_type = httpx.Client
+
+    def handle(request):
+        return httpx.Response(200, json=reply(json.loads(request.content)))
+
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(chat_mod.llm.httpx, "Client",
+                        lambda **kw: client_type(transport=transport, **kw))
+    monkeypatch.setattr(chat_mod.llm, "_MAX_RETRIES", 0)
+
+
+def _budget_totals():
+    with sqlite3.connect(config.LLM_BUDGET_DB_PATH) as cx:
+        return cx.execute("SELECT attempts,actual_tokens,charged_nanorub FROM llm_budget_daily").fetchone()
 
 
 @pytest.fixture
@@ -64,12 +107,12 @@ def test_regression_keyword_usage_survives_retrieval_error(monkeypatch, _direct_
     def fail_retrieval(*a):
         raise RuntimeError("retrieval failed")
 
-    monkeypatch.setattr(chat_mod.llm, "chat_completion", keywords)
+    _transport(monkeypatch, keywords)
     monkeypatch.setattr(chat_mod, "_lookup_ontology", fail_retrieval)
     with pytest.raises(RuntimeError, match="retrieval failed"):
         chat_mod.chat(ChatRequest(message="вопрос", mode=mode))
     assert calls == [True]
-    assert chat_mod._budget["tokens"] == 135
+    assert _budget_totals() == (1, 135, 27_000_000)
 
 
 @pytest.mark.parametrize("tool_mode,successful_calls", [("inline", 1), ("tools", 1), ("tools", 2)])
@@ -85,32 +128,38 @@ def test_regression_paid_usage_survives_later_llm_error(
             raise chat_mod.llm.LLMError("secret provider failure")
         return _final_msg("термин") if tool_mode == "inline" else _tool_call_msg()
 
-    monkeypatch.setattr(chat_mod.llm, "chat_completion", llm_reply)
+    _transport(monkeypatch, llm_reply)
     with pytest.raises(chat_mod.HTTPException) as exc:
         chat_mod.chat(ChatRequest(message="вопрос", mode=None))
     assert exc.value.status_code == 502
     assert "secret" not in exc.value.detail
     assert len(calls) == successful_calls + 1
-    assert chat_mod._budget["tokens"] == successful_calls * (135 if tool_mode == "inline" else 120)
+    attempts, actual, charged = _budget_totals()
+    assert attempts == successful_calls + 1
+    assert actual == successful_calls * (135 if tool_mode == "inline" else 120)
+    assert charged > actual * 200_000  # Failed attempt retains its reservation.
 
 
 @pytest.mark.parametrize("tool_mode", ["inline", "tools"])
 def test_regression_budget_blocks_next_paid_call(monkeypatch, _direct_chat, tool_mode):
     monkeypatch.setattr(config, "LLM_TOOL_MODE", tool_mode)
-    monkeypatch.setattr(config, "LLM_DAILY_BUDGET_RUB", .02)
+    # Reserve one whole attempt; after the paid reply, leave insufficient room
+    # for the next one (even though the actual reported usage was much smaller).
+    monkeypatch.setattr(config, "LLM_DAILY_BUDGET_RUB", 10.0)
     calls = []
 
     def first_reply(*a, **k):
         calls.append(True)
+        monkeypatch.setattr(config, "LLM_DAILY_BUDGET_RUB", .04)
         return _final_msg("термин") if tool_mode == "inline" else _tool_call_msg()
 
-    monkeypatch.setattr(chat_mod.llm, "chat_completion", first_reply)
+    _transport(monkeypatch, first_reply)
     for _ in range(2):
         with pytest.raises(chat_mod.HTTPException) as exc:
             chat_mod.chat(ChatRequest(message="вопрос", mode=None))
         assert exc.value.status_code == 429
     assert calls == [True]
-    assert chat_mod._budget["tokens"] == (135 if tool_mode == "inline" else 120)
+    assert _budget_totals()[:2] == (1, 135 if tool_mode == "inline" else 120)
 
 
 @pytest.mark.parametrize("tool_mode", ["inline", "tools"])
@@ -120,12 +169,12 @@ def test_regression_success_accounts_once(monkeypatch, _direct_chat, tool_mode):
         _final_msg("термин") if tool_mode == "inline" else _tool_call_msg(),
         _final_msg("ответ"),
     ])
-    monkeypatch.setattr(chat_mod.llm, "chat_completion", lambda *a, **k: next(responses))
+    _transport(monkeypatch, lambda *a: next(responses))
     result = chat_mod.chat(ChatRequest(message="вопрос", mode=None))
     expected = 270 if tool_mode == "inline" else 255
     assert result.answer == "ответ" and len(result.hits) == 1
     assert result.usage.tokens_prompt + result.usage.tokens_completion == expected
-    assert chat_mod._budget["tokens"] == expected
+    assert _budget_totals() == (2, expected, expected * 200_000)
 
 
 def test_regression_removed_pharma_scope_is_empty(monkeypatch):
@@ -160,7 +209,7 @@ def test_regression_fallback_keeps_response_contract_and_persists_notice(
     assert result.answer == "" and result.hits == baseline
     assert result.retrieval_warnings == [warning] and result.conversation_id == 42
     assert result.usage.tokens_prompt == 120 and result.usage.tokens_completion == 15
-    assert result.usage.tool_calls == 1 and chat_mod._budget["tokens"] == 135
+    assert result.usage.tool_calls == 1
     assert persisted[0][1] == "" and persisted[0][4] == [warning]
 
 
@@ -245,7 +294,7 @@ def test_budget_exceeded_returns_429(monkeypatch):
     def fake(messages, tools=None, tool_choice=None):
         return _final_msg()
 
-    monkeypatch.setattr(chat_mod.llm, "chat_completion", fake)
+    _transport(monkeypatch, lambda *_: pytest.fail("exhausted budget must prevent HTTP"))
 
     r = client.post("/api/chat", json={"message": "привет"})
     assert r.status_code == 429

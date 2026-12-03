@@ -9,13 +9,14 @@
 """
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from typing import Any, Dict, List, Optional
 
 import httpx
 
-from . import config
+from . import config, llm_budget
 
 log = logging.getLogger("vetai.llm")
 
@@ -52,12 +53,13 @@ def chat_completion(
 
     payload: Dict[str, Any] = {
         "model": config.LLM_MODEL,
-        "messages": messages,
+        # Snapshot mutable caller input before estimating and sending a paid request.
+        "messages": copy.deepcopy(messages),
         "max_tokens": config.LLM_MAX_TOKENS,
         "temperature": config.LLM_TEMPERATURE,
     }
     if tools:
-        payload["tools"] = tools
+        payload["tools"] = copy.deepcopy(tools)
         payload["tool_choice"] = tool_choice or "auto"
     if config.LLM_DISABLE_REASONING:
         # deepseek-flash — reasoning-модель: без отключения весь max_tokens уходит
@@ -74,6 +76,7 @@ def chat_completion(
 
     last_exc: Optional[Exception] = None
     for attempt in range(_MAX_RETRIES + 1):
+        reservation = llm_budget.reserve(payload)
         try:
             with httpx.Client(timeout=config.LLM_TIMEOUT) as client:
                 resp = client.post(url, json=payload, headers=headers)
@@ -84,7 +87,14 @@ def chat_completion(
                 # клиентская ошибка (401/400/…) — ретрай бесполезен, выходим сразу.
                 # Тело провайдера не пробрасываем наружу (может содержать лишнее).
                 raise LLMBadRequest(f"LLM HTTP {resp.status_code}")
-            return resp.json()
+            try:
+                result = resp.json()
+            except ValueError:
+                raise LLMBadRequest("LLM response invalid") from None
+            # Budget bookkeeping belongs to transport, even for callers without
+            # a chat router (API, evaluation tools, keyword extraction).
+            llm_budget.settle(reservation, result)
+            return result
         except LLMBadRequest:
             # не ретраим клиентские ошибки
             raise

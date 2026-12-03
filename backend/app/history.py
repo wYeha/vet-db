@@ -31,8 +31,7 @@ def _connect() -> sqlite3.Connection:
     # Открываем в обычном (writable) режиме; директорию гарантируем в init_schema.
     cx = sqlite3.connect(HISTORY_DB_PATH, check_same_thread=False)
     cx.row_factory = sqlite3.Row
-    # WAL + мягкие настройки долговечности/устойчивости к параллельным записям.
-    cx.execute("PRAGMA journal_mode=WAL")
+    # WAL is persistent and set only by init_schema; these PRAGMAs are per connection.
     cx.execute("PRAGMA synchronous=NORMAL")
     cx.execute("PRAGMA busy_timeout=5000")
     cx.execute("PRAGMA foreign_keys=ON")
@@ -65,6 +64,7 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, id);
+CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC, id DESC);
 """
 
 
@@ -72,6 +72,7 @@ def init_schema() -> None:
     """Идемпотентная инициализация схемы; создаёт директорию data/ при отсутствии."""
     os.makedirs(os.path.dirname(os.path.abspath(HISTORY_DB_PATH)), exist_ok=True)
     with connection() as cx:
+        cx.execute("PRAGMA journal_mode=WAL")
         cx.executescript(_SCHEMA)
         cx.commit()
 
@@ -127,9 +128,11 @@ def list_conversations(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]
             SELECT c.id, c.title, c.created_at, c.updated_at,
                    (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id)
                        AS message_count
-            FROM conversations c
+            FROM (
+                SELECT id, title, created_at, updated_at FROM conversations
+                ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?
+            ) c
             ORDER BY c.updated_at DESC, c.id DESC
-            LIMIT ? OFFSET ?
             """,
             (limit, offset),
         ).fetchall()
