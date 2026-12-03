@@ -25,6 +25,7 @@ def row(start=1, kind="chapter", title="Глава А"):
 
 @pytest.fixture
 def setup_refinement(corpus, embedding_config, monkeypatch):
+    monkeypatch.setattr(config, "RERANK_ENABLED", False)
     monkeypatch.setattr(refinement, "store", corpus[2])
     monkeypatch.setattr(config, "VECTOR_MIN_COSINE", .5)
     return corpus
@@ -86,6 +87,81 @@ def test_no_candidates_does_not_embed(setup_refinement, monkeypatch):
         baseline = [hit(20)]
         result, warnings = refinement.refine(db, [row(20)], "термин", "q", baseline)
     assert result is baseline and warnings == []
+
+
+def test_expanded_recovers_bird_page_outside_wrong_swine_scope(setup_refinement, monkeypatch):
+    calls = []
+    monkeypatch.setattr(embeddings,"embed_query",lambda msg,**kw: (calls.append(msg) or unit()))
+    with closing(ontology_db(setup_refinement)) as db:
+        text = "Quarantine new poultry birds before joining the flock; observe health."
+        db.execute("UPDATE pages SET markdown=? WHERE source_id=9 AND page_index=0",(text,))
+        db.execute("UPDATE pages_fts SET markdown=? WHERE source_id=9 AND page_index=0",(text,))
+        # Snapshot's corpus fingerprint must match this test's deliberate text change.
+        db.commit()
+        from app.vectors import index_fingerprint
+        fp = index_fingerprint(db)
+        with sqlite3.connect(setup_refinement[1]) as vc:
+            vc.execute("UPDATE meta SET value=? WHERE key='index_fingerprint'",(fp,))
+        result,warnings = refinement.refine(db,[row()],"quarantine poultry","Карантин новых кур",[],expand=True)
+    assert len(calls)==1 and warnings==[]
+    assert result[0].source_id==9 and result[0].page_index==0
+    assert result[0].origin=="fulltext"
+
+
+def test_expanded_keeps_multiple_pages_and_no_duplicate_embedding(setup_refinement,monkeypatch):
+    calls=[]
+    monkeypatch.setattr(embeddings,"embed_query",lambda msg,**kw:(calls.append(msg) or unit()))
+    with closing(ontology_db(setup_refinement)) as db:
+        result,warnings=refinement.refine(db,[row(),row()],"синоним","question",[],expand=True)
+    assert len(calls)==1 and warnings==[]
+    keys=[(h.source_id,h.page_index) for h in result]
+    assert len(keys)==len(set(keys)) and len(keys)>1 and len(keys)<=10
+    assert sum(h.source_id==7 and 0<=h.page_index<5 for h in result)>1
+
+
+def test_expanded_full_pool_preserves_global_bird_candidate(setup_refinement,monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(embeddings,"embed_query",lambda *a,**kw:unit())
+    snapshot_rows=[dict(source_id=7,page_index=i) for i in range(50)] + [dict(source_id=9,page_index=0)]
+    def search(scores,limit,ids):
+        # Bird is global rank17, after all per-chapter candidates in old pooling.
+        rows=[dict(source_id=7,page_index=i,source_title="Свиньи",snippet="text",score=.8,cosine_score=.8,chunk_id=i) for i in range(50)]
+        rows.insert(16,dict(source_id=9,page_index=0,source_title="Птицы",snippet="text",score=.8,cosine_score=.8,chunk_id=100))
+        eligible={(snapshot_rows[i]['source_id'],snapshot_rows[i]['page_index']) for i in ids}
+        return [r for r in rows if (r['source_id'],r['page_index']) in eligible][:limit]
+    snapshot=SimpleNamespace(rows=snapshot_rows,model="test",compute_scores=lambda q:None,
+                             candidates=lambda **kw:tuple(range(51)),search_scores=search)
+    monkeypatch.setattr(refinement,"store",SimpleNamespace(get=lambda:snapshot))
+    monkeypatch.setattr(refinement,"_allowed_pages",lambda db,mapped:mapped)
+    monkeypatch.setattr(refinement,"_intent_fts",lambda db,k,m,s,limit:[hit((s[1] or 0)+i) for i in range(min(limit,3))])
+    sizes=[]; original=refinement.rrf
+    def count(fts,vector):
+        sizes.append(len(fts)+len(vector))
+        return original(fts,vector)
+    monkeypatch.setattr(refinement,"rrf",count)
+    with closing(ontology_db(setup_refinement)) as db:
+        result,_=refinement.refine(db,[row(i*5) for i in range(8)],"карантин","Карантин кур",[],expand=True)
+    assert max(sizes)<=80
+    assert result[0].source_id==9 and result[0].page_index==0
+
+
+def test_expanded_fts_survives_embedding_failure(setup_refinement,monkeypatch):
+    def failed(*a,**kw):raise VectorError("embedding_network_error")
+    monkeypatch.setattr(embeddings,"embed_query",failed)
+    with closing(ontology_db(setup_refinement)) as db:
+        result,warnings=refinement.refine(db,[row()],"термин","question",[],expand=True)
+    assert result and warnings==["embedding_network_error"]
+    assert result[0].retrieval_method=="fts"
+
+
+def test_expanded_gate_empty_is_not_replaced_by_baseline(setup_refinement,monkeypatch):
+    from app import relevance
+    monkeypatch.setattr(config,"RERANK_ENABLED",True)
+    monkeypatch.setattr(embeddings,"embed_query",lambda *a,**kw:unit())
+    monkeypatch.setattr(relevance,"select",lambda db,msg,hits:([],[]))
+    with closing(ontology_db(setup_refinement)) as db:
+        result,warnings=refinement.refine(db,[row()],"термин","question",[hit(2)],expand=True)
+    assert result==[] and warnings==[]
 
 
 @pytest.mark.parametrize("code", ["embedding_network_error", "embedding_budget_exceeded", "vector_index_stale"])

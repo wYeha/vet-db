@@ -1,11 +1,15 @@
 """Opt-in chapter-scoped rank fusion. Errors preserve the caller's FTS hits."""
 import sqlite3
+import logging
 
 from . import config, embeddings, ontology
 from .db import build_match_query, build_or_match_query
 from .schemas import SearchHit
 from .snippets import safe_snippet
 from .vectors import VectorError, store
+from .species import detect_query_species, source_species, tier_of
+
+log = logging.getLogger("vetai.hybrid")
 
 
 def rrf(fts, vector):
@@ -81,8 +85,10 @@ def _allowed_pages(db, mapped):
     return allowed
 
 
-def refine(db, rows, keywords, message, baseline):
+def refine(db, rows, keywords, message, baseline, *, expand=False):
     """One embedding for the union of eligible scopes; no keyword/model calls."""
+    if expand:
+        return _expanded(db, rows, keywords, message, baseline)
     try:
         if not embeddings.configured():
             raise VectorError("embedding_not_configured")
@@ -137,3 +143,97 @@ def refine(db, rows, keywords, message, baseline):
         return baseline, [exc.code]
     except sqlite3.Error:
         return baseline, ["vector_refinement_unavailable"]
+
+
+def _intent_fts(db, keywords, message, scope, limit=30):
+    from .search_intent import query_variants
+    found, seen = [], set()
+    queries = query_variants(keywords, message)
+    queries += list(filter(None, (build_match_query(keywords), build_or_match_query(keywords))))
+    for query in dict.fromkeys(queries):
+        for row in ontology._page_candidates(db, query, *scope, limit=limit):
+            key = row["source_id"], row["page_index"]
+            if key in seen or ontology._is_bibliography(row["markdown"]):
+                continue
+            seen.add(key)
+            found.append(SearchHit(type="page", source_id=key[0], page_index=key[1],
+                                   source_title=row["source_title"], snippet=safe_snippet(row["snip"]),
+                                   score=row["rank"], precise=True, retrieval_method="fts"))
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def _expanded(db, rows, keywords, message, baseline):
+    """Bounded soft ontology scopes plus a global escape route; one embedding."""
+    from .search_intent import intent_score
+    try:
+        ranges = ontology._chapter_ranges(db, {r.get("source_id") for r in rows}) if rows else {}
+        scopes = list(dict.fromkeys(_scope(r, ranges) for r in rows))[:8]
+        species, sources = detect_query_species(message), source_species(db)
+        fts, vector, branches = [], [], {}
+        # Reserve capacity for both global branches even with eight local scopes.
+        for scope in scopes:
+            local = _intent_fts(db, keywords, message, scope, 12)
+            fts.extend(local[:3])
+            for h in local[:3]: branches.setdefault((h.source_id,h.page_index), set()).add("chapter_fts")
+        # A non-empty but wrong ontology must not close off the rest of the corpus.
+        global_fts = _intent_fts(db, keywords, message, (None,None,None), 16)
+        fts.extend(global_fts)
+        for h in global_fts: branches.setdefault((h.source_id,h.page_index), set()).add("global_fts")
+        warnings = []
+        try:
+            if not embeddings.configured():
+                raise VectorError("embedding_not_configured")
+            snapshot = store.get()
+            mapped = {(r["source_id"],r["page_index"]) for r in snapshot.rows}
+            allowed = _allowed_pages(db, mapped)
+            candidates = snapshot.candidates(allowed_pages=allowed)
+            if candidates:
+                query = embeddings.embed_query(message, model=snapshot.model)
+                scores = snapshot.compute_scores(query)
+                for scope in scopes + [(None,None,None)]:
+                    ids = tuple(j for j in candidates if _within(snapshot.rows[j]["source_id"],snapshot.rows[j]["page_index"],scope))
+                    is_global = scope == (None,None,None)
+                    hits = [SearchHit(type="page", precise=True, retrieval_method="vector",
+                                     **{k:v for k,v in h.items() if k != "mapping_method"})
+                            for h in snapshot.search_scores(scores,50 if is_global else 3,ids)
+                            if h["cosine_score"] >= config.VECTOR_MIN_COSINE]
+                    if is_global:
+                        if species:
+                            hits.sort(key=lambda h:tier_of(h,species,sources))
+                        hits = hits[:16]
+                    vector.extend(hits)
+                    for h in hits: branches.setdefault((h.source_id,h.page_index),set()).add("global_vector" if is_global else "chapter_vector")
+        except VectorError as exc:
+            warnings.append(exc.code)
+        fused = rrf(fts,vector)  # <= (8*3+16)*2 == 80 before ordering
+        texts = {}
+        keys = [(h.source_id,h.page_index) for h in fused]
+        if keys:
+            placeholders = ",".join("(?,?)" for _ in keys)
+            for sid,page,markdown in db.execute("SELECT source_id,page_index,markdown FROM pages "
+                                                f"WHERE (source_id,page_index) IN (VALUES {placeholders})",
+                                                [v for key in keys for v in key]):
+                texts[sid,page] = markdown or ""
+        # Cheap intent preservation within candidate selection, not a learned reranker.
+        positions = {(h.source_id,h.page_index):i for i,h in enumerate(fused)}
+        fused.sort(key=lambda h: (tier_of(h,species,sources) if species else 0,
+                                 -(1 / (10 + positions[h.source_id,h.page_index])
+                                   + .04 * intent_score(message,texts.get((h.source_id,h.page_index),"")))))
+        for h in fused:
+            key = h.source_id,h.page_index
+            local = any(_within(*key,s) for s in scopes)
+            h.origin = "ontology" if local else "fulltext"
+            info = ranges.get(h.source_id, {"chapters":[]})
+            h.title = ontology._chapter_for_page(info["chapters"],h.page_index)
+        log.info("candidate pool scopes=%d fts=%d vector=%d unique=%d routes=%s",len(scopes),len(fts),len(vector),len(fused),
+                 {k:sum(k in v for v in branches.values()) for k in ("chapter_fts","global_fts","chapter_vector","global_vector")})
+        chosen = fused if fused else baseline
+        if config.RERANK_ENABLED:
+            from .relevance import select
+            chosen, rerank_warnings = select(db, message, chosen)
+            warnings.extend(rerank_warnings)
+        return chosen[:10], warnings
+    except sqlite3.Error:
+        return baseline,["vector_refinement_unavailable"]

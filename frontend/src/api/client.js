@@ -46,14 +46,14 @@ export const api = {
   pdfUrl: (id) => `${BASE}/api/sources/${id}/pdf`,
   // search
   search: (params) => get('/api/search', params),
-  vectorSearch: ({ q, limit = 20, source_id }) => post('/api/vector-search', { q, limit, source_id }),
   // diseases
   diseases: (params) => get('/api/diseases', params),
   disease: (id) => get(`/api/diseases/${id}`),
-  // ontology (смысловые оглавления)
-  ontologySearch: (params) => get('/api/ontology/search', params),
   // health
   health: () => get('/api/health'),
+  // saved hybrid evaluation runs (read only)
+  evaluations: () => get('/api/evaluations'),
+  evaluation: (id) => get(`/api/evaluations/${encodeURIComponent(id)}`),
   // chat
   chat: ({ message, history, conversation_id, mode }) =>
     post('/api/chat', { message, history, conversation_id, mode }),

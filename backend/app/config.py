@@ -122,3 +122,18 @@ EMBEDDING_DAILY_REQUEST_LIMIT = int(os.environ.get("EMBEDDING_DAILY_REQUEST_LIMI
 EMBEDDING_BUDGET_DB_PATH = os.environ.get(
     "EMBEDDING_BUDGET_DB_PATH", os.path.join(os.path.dirname(HISTORY_DB_PATH), "embedding_budget.db")
 )
+
+# Optional bounded second-stage ranking. Local operator enables explicitly.
+RERANK_ENABLED = os.environ.get("RERANK_ENABLED", "0").lower() in ("1", "true", "yes")
+RERANK_BASE_URL = os.environ.get("RERANK_BASE_URL", LLM_BASE_URL).rstrip("/")
+RERANK_API_KEY = os.environ.get("RERANK_API_KEY", LLM_API_KEY)
+RERANK_MODEL = os.environ.get("RERANK_MODEL", "cohere/rerank-5-fast")
+RERANK_TIMEOUT = float(os.environ.get("RERANK_TIMEOUT", "15"))
+RERANK_MAX_DOCUMENTS = 24
+RERANK_MAX_DOCUMENT_CHARS = 2200
+RERANK_MAX_TOTAL_CHARS = 44000
+RERANK_MIN_SCORE = float(os.environ.get("RERANK_MIN_SCORE", "0.2"))
+RERANK_DAILY_BUDGET_RUB = float(os.environ.get("RERANK_DAILY_BUDGET_RUB", "1"))
+RERANK_RUB_PER_1K_TOKENS = float(os.environ.get("RERANK_RUB_PER_1K_TOKENS", "0.003"))
+RERANK_DAILY_REQUEST_LIMIT = int(os.environ.get("RERANK_DAILY_REQUEST_LIMIT", "100"))
+RERANK_BUDGET_DB_PATH = os.environ.get("RERANK_BUDGET_DB_PATH", os.path.join(os.path.dirname(HISTORY_DB_PATH), "rerank_budget.db"))

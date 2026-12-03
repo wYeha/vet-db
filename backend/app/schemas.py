@@ -60,6 +60,7 @@ class SearchHit(BaseModel):
     retrieval_method: Optional[Literal["fts", "vector", "hybrid"]] = None
     cosine_score: Optional[float] = None
     chunk_id: Optional[int] = None
+    rerank_score: Optional[float] = None
 
 
 class VectorSearchRequest(BaseModel):

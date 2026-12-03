@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, history
-from .routers import chat, conversations, diseases, ontology, search, sources, vector_search
+from .routers import chat, conversations, diseases, ontology, search, sources, vector_search, evaluations
 from . import embeddings, vectors
 
 # Инициализация writable-БД истории чатов (создаёт data/ и схему при отсутствии).
@@ -29,6 +29,7 @@ app.include_router(chat.router)
 app.include_router(conversations.router)
 app.include_router(ontology.router)
 app.include_router(vector_search.router)
+app.include_router(evaluations.router)
 
 
 @app.get("/api/health")

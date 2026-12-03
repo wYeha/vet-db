@@ -154,7 +154,7 @@ def test_regression_fallback_keeps_response_contract_and_persists_notice(
     monkeypatch.setattr(chat_mod.llm, "chat_completion", lambda *a, **k: _final_msg("термин"))
     monkeypatch.setattr(chat_mod, "refine_ontology_hits", lambda *a: [])
     monkeypatch.setattr(chat_mod, "fulltext_fallback_hits", lambda *a, **k: baseline)
-    monkeypatch.setattr(vector_refinement, "refine", lambda *a: (baseline, [warning]))
+    monkeypatch.setattr(vector_refinement, "refine", lambda *a, **k: (baseline, [warning]))
     monkeypatch.setattr(chat_mod, "_persist_history", lambda *a: (persisted.append(a) or 42))
     result = chat_mod.chat(ChatRequest(message="вопрос", mode=mode))
     assert result.answer == "" and result.hits == baseline
@@ -473,7 +473,8 @@ def test_explicit_hybrid_mode_uses_refinement_with_ontology_flag_off(monkeypatch
     monkeypatch.setattr(chat_mod, "_persist_history", lambda *a, **k: 0)
     calls = []
 
-    def refine(db, rows, keywords, message, baseline):
+    def refine(db, rows, keywords, message, baseline, **kwargs):
+        assert kwargs.get("expand") is True
         calls.append((keywords, message))
         return baseline, ["embedding_network_error"]
 

@@ -51,6 +51,9 @@ log = logging.getLogger("vetai.chat")
 _VECTOR_FALLBACK_NOTICE = (
     "Векторное уточнение недоступно. Показаны результаты обычного поиска."
 )
+_RERANK_FALLBACK_NOTICE = (
+    "Проверка релевантности недоступна. Показана исходная гибридная выдача без отсечения слабых результатов."
+)
 
 _SYSTEM_PROMPT = (
     "Ты — помощник поиска источников в ветеринарной базе знаний. Твоя задача — "
@@ -297,10 +300,13 @@ def _run_ontology(db, message, history_msgs, usage, collected, warnings=None, *,
         hits = rerank_by_species(hits, q_species, src_species)
     if hybrid or config.ONTOLOGY_USE_VECTORS:
         from ..vector_refinement import refine
-        hits, vector_warnings = refine(db, rows, keywords, message, hits)
+        hits, vector_warnings = (refine(db, rows, keywords, message, hits, expand=True)
+                                 if hybrid else refine(db, rows, keywords, message, hits))
         if warnings is not None:
             warnings.extend(vector_warnings)
-        hits = rerank_by_species(hits, q_species, src_species)
+        # A successful full-question reranker owns final order; do not overwrite it.
+        if not (hybrid and config.RERANK_ENABLED and any(h.rerank_score is not None for h in hits)):
+            hits = rerank_by_species(hits, q_species, src_species)
         if not rows:
             hits = hits[:_ONTOLOGY_QUERY_LIMIT]
     _add_hits(collected, hits)
@@ -403,7 +409,12 @@ def _persist_history(
         # и изменений её API. answer в ответе /api/chat остаётся прежним.
         saved_answer = answer
         if retrieval_warnings:
-            saved_answer = (answer + "\n\n" + _VECTOR_FALLBACK_NOTICE).strip()
+            notices = []
+            if any(w.startswith("rerank_") for w in retrieval_warnings):
+                notices.append(_RERANK_FALLBACK_NOTICE)
+            if any(not w.startswith("rerank_") for w in retrieval_warnings):
+                notices.append(_VECTOR_FALLBACK_NOTICE)
+            saved_answer = (answer + "\n\n" + "\n".join(notices)).strip()
         history.add_message(
             conversation_id, "assistant", saved_answer,
             hits_json=hits_json, usage_json=usage_json,

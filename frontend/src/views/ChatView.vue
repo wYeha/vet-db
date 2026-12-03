@@ -1,5 +1,6 @@
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import ConfirmModal from '../components/ConfirmModal.vue'
 
@@ -18,7 +19,21 @@ const props = defineProps({
 // messages: { role: 'user'|'assistant', text, hits?, error? }
 const messages = ref([])
 const input = ref('')
+const route = useRoute()
+
+// Заполняем поле из ссылки; платный поиск запускает только отправка формы.
+watch([() => route.query.q, () => route.query.q_token], ([value]) => {
+  const query = Array.isArray(value) ? value[0] : value
+  input.value = typeof query === 'string' ? query : ''
+}, { immediate: true })
+
 const loading = ref(false)
+const restoring = ref(true)
+const clearing = ref(false)
+// В том числе запросы, результат которых уже скрыт новым чатом/выбором беседы.
+const pendingSends = ref(0)
+// Новый чат/выбор беседы делают ответы предыдущего потока неактуальными.
+let chatGeneration = 0
 const llmConfigured = ref(true)
 const feedEl = ref(null)
 
@@ -39,25 +54,32 @@ function setConversationId(id) {
   else localStorage.removeItem(CONV_KEY)
 }
 
-async function refreshConversations() {
+async function refreshConversations(generation = chatGeneration) {
   try {
-    conversations.value = await api.conversations({ limit: 50 })
+    const rows = await api.conversations({ limit: 50 })
+    if (generation === chatGeneration) conversations.value = rows
   } catch (_) {
-    conversations.value = [] // пустой список/ошибка не роняют UI
+    if (generation === chatGeneration) conversations.value = []
   }
 }
 
 onMounted(async () => {
+  const generation = chatGeneration
   try {
     const h = await api.health()
     llmConfigured.value = !!h.llm_configured
   } catch (_) {
     llmConfigured.value = false
   }
+  if (generation !== chatGeneration) return
   loadStoredId()
-  await refreshConversations()
+  await refreshConversations(generation)
+  if (generation !== chatGeneration) return
   if (conversationId.value) await openConversation(conversationId.value, false)
+  else restoring.value = false
 })
+
+onBeforeUnmount(() => { ++chatGeneration })
 
 async function scrollDown() {
   await nextTick()
@@ -85,55 +107,77 @@ function mapMessages(rows) {
 }
 
 async function openConversation(id, scroll = true) {
+  if (clearing.value) return
+  const generation = ++chatGeneration
+  restoring.value = true
+  loading.value = false
+  messages.value = []
   try {
     const detail = await api.conversation(id)
+    if (generation !== chatGeneration) return
     messages.value = mapMessages(detail.messages)
     setConversationId(detail.id)
     if (scroll) await scrollDown()
   } catch (_) {
     // беседа могла исчезнуть/ошибка сети — не роняем UI, начинаем новый чат
-    newChat()
+    if (generation === chatGeneration) newChat()
+  } finally {
+    if (generation === chatGeneration) restoring.value = false
   }
 }
 
 function newChat() {
+  if (clearing.value) return
+  ++chatGeneration
+  restoring.value = false
+  loading.value = false
   messages.value = []
   setConversationId(null)
 }
 
 async function send() {
   const text = input.value.trim()
-  if (!text || loading.value) return
+  if (!text || loading.value || restoring.value || clearing.value) return
+  const generation = ++chatGeneration
+  const id = conversationId.value
   const history = buildHistory()
   messages.value.push({ role: 'user', text })
   input.value = ''
   loading.value = true
-  await scrollDown()
+  pendingSends.value++
   try {
+    await scrollDown()
+    if (generation !== chatGeneration) return
     const res = await api.chat({
       message: text,
       history,
-      conversation_id: conversationId.value,
+      conversation_id: id,
       mode: props.mode,
     })
+    if (generation !== chatGeneration) return
     messages.value.push({
       role: 'assistant',
       text: res.answer || '',
       hits: res.hits || [],
-      vectorFallback: (res.retrieval_warnings || []).length > 0,
+      vectorFallback: (res.retrieval_warnings || []).some((w) => !w.startsWith('rerank_')),
+      rerankFallback: (res.retrieval_warnings || []).some((w) => w.startsWith('rerank_')),
     })
     if (res.conversation_id) {
       setConversationId(res.conversation_id)
-      await refreshConversations()
+      await refreshConversations(generation)
     }
   } catch (e) {
+    if (generation !== chatGeneration) return
     let msg = e.message || 'Ошибка запроса'
     if (e.status === 503) msg = 'Чат-ассистент пока не подключён (нет ключа модели).'
     else if (e.status === 429) msg = 'Суточный лимит ассистента исчерпан, попробуйте позже.'
     messages.value.push({ role: 'assistant', text: msg, error: true })
   } finally {
-    loading.value = false
-    await scrollDown()
+    pendingSends.value--
+    if (generation === chatGeneration) {
+      loading.value = false
+      await scrollDown()
+    }
   }
 }
 
@@ -170,13 +214,20 @@ function convTitle(c) {
 // Очистка истории (кнопка + модальное подтверждение)
 const confirmClear = ref(false)
 async function clearHistory() {
+  // Не удаляем историю, пока предыдущая отправка ещё может записать ответ.
+  if (clearing.value || pendingSends.value > 0) return
+  newChat()
+  conversations.value = []
+  clearing.value = true
+  const generation = chatGeneration
   try {
     await api.clearConversations()
   } catch (_) {
     // ошибка очистки не должна ронять UI
   }
-  await refreshConversations()
-  newChat()
+  if (generation !== chatGeneration) return
+  await refreshConversations(generation)
+  if (generation === chatGeneration) clearing.value = false
 }
 const clearButtons = [
   { label: 'Отмена', variant: 'secondary' },
@@ -189,19 +240,20 @@ const clearButtons = [
     <h1>{{ props.title }}</h1>
 
     <div v-if="!llmConfigured" class="state">
-      Чат появится после подключения ключа модели. Пока пользуйтесь
-      <router-link :to="{ name: 'search' }">полнотекстовым поиском</router-link>.
+      Гибридный поиск появится после подключения ключа модели. Пока пользуйтесь
+      <router-link :to="{ name: 'home' }">каталогом источников</router-link>.
     </div>
 
     <div v-else class="chat-layout">
       <aside class="chat-sidebar">
         <div class="sidebar-head">
-          <button type="button" class="btn" @click="newChat">Новый чат</button>
+          <button type="button" class="btn" :disabled="clearing" @click="newChat">Новый чат</button>
           <button
             type="button"
             class="icon-btn"
             title="Очистить историю"
             aria-label="Очистить историю"
+            :disabled="clearing || pendingSends > 0"
             @click="confirmClear = true"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -219,6 +271,7 @@ const clearButtons = [
             :key="c.id"
             type="button"
             :class="['conv-item', { active: c.id === conversationId }]"
+            :disabled="clearing"
             @click="openConversation(c.id)"
           >
             <span class="conv-title">{{ convTitle(c) }}</span>
@@ -229,13 +282,18 @@ const clearButtons = [
 
       <div class="chat-main">
         <div class="chat-feed" ref="feedEl">
-          <p v-if="!messages.length" class="state">
+          <p v-if="clearing" class="state">Очищаю историю…</p>
+          <p v-else-if="restoring" class="state">Загружаю беседу…</p>
+          <p v-else-if="!messages.length" class="state">
             {{ props.emptyHint }}
           </p>
 
           <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role, { error: m.error }]">
             <div class="bubble">
               <div v-if="m.text" class="msg-text">{{ m.text }}</div>
+              <div v-if="m.rerankFallback" class="msg-text muted">
+                Проверка релевантности недоступна. Показана исходная гибридная выдача без отсечения слабых результатов.
+              </div>
               <div v-if="m.vectorFallback" class="msg-text muted">
                 Векторное уточнение недоступно. Показаны результаты обычного поиска.
               </div>
@@ -262,9 +320,9 @@ const clearButtons = [
             v-model="input"
             type="text"
             :placeholder="props.placeholder"
-            :disabled="loading"
+            :disabled="loading || restoring || clearing"
           />
-          <button type="submit" class="btn" :disabled="loading || !input.trim()">Отправить</button>
+          <button type="submit" class="btn" :disabled="loading || restoring || clearing || !input.trim()">Отправить</button>
         </form>
       </div>
     </div>

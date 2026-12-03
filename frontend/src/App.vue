@@ -1,22 +1,16 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from './api/client'
 
 const router = useRouter()
 const q = ref('')
-const llmConfigured = ref(false)
-
-onMounted(async () => {
-  try {
-    const h = await api.health()
-    llmConfigured.value = !!h.llm_configured
-  } catch (_) { /* health недоступен — прячем чат */ }
-})
 
 function submitSearch() {
   const query = q.value.trim()
-  if (query) router.push({ name: 'search', query: { q: query } })
+  if (!query) return
+  // Меняем token, чтобы повтор того же запроса снова заполнил поле чата.
+  const qToken = router.currentRoute.value.query.q_token === '1' ? '0' : '1'
+  router.push({ name: 'hybrid', query: { q: query, q_token: qToken } })
 }
 </script>
 
@@ -27,18 +21,8 @@ function submitSearch() {
       <nav class="nav">
         <router-link to="/">Источники</router-link>
         <router-link to="/diseases">Диагностика</router-link>
-        <router-link to="/search">Полнотекст</router-link>
-        <router-link
-          v-if="llmConfigured"
-          to="/ontology"
-        >Онтология</router-link>
-        <span
-          v-else
-          class="nav-disabled"
-          title="Онтология-чат появится после подключения ключа модели"
-        >Онтология</span>
-        <router-link to="/vector">Вектор</router-link>
         <router-link to="/hybrid">Гибрид</router-link>
+        <router-link to="/evaluations">Тестирование</router-link>
       </nav>
       <form class="global-search" @submit.prevent="submitSearch">
         <input v-model="q" type="search" placeholder="Глобальный поиск…" />
@@ -50,3 +34,7 @@ function submitSearch() {
     </main>
   </div>
 </template>
+
+<style scoped>
+.nav { flex-wrap: wrap; }
+</style>
