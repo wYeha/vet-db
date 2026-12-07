@@ -23,6 +23,7 @@ function submitSearch() {
         <router-link to="/diseases">Диагностика</router-link>
         <router-link to="/hybrid">Гибрид</router-link>
         <router-link to="/evaluations">Тестирование</router-link>
+        <router-link to="/api">API</router-link>
       </nav>
       <form class="global-search" @submit.prevent="submitSearch">
         <input v-model="q" type="search" placeholder="Глобальный поиск…" />
