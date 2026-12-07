@@ -52,6 +52,9 @@ _VECTOR_FALLBACK_NOTICE = (
 _RERANK_FALLBACK_NOTICE = (
     "Проверка релевантности недоступна. Показана исходная гибридная выдача без отсечения слабых результатов."
 )
+_QUERY_FOCUS_NOTICE = (
+    "В найденных фрагментах не подтверждены все условия запроса. Проверьте вид животного, тему и нужные сведения в источниках."
+)
 
 _SYSTEM_PROMPT = (
     "Ты — помощник поиска источников в ветеринарной базе знаний. Твоя задача — "
@@ -372,8 +375,10 @@ def _persist_history(
             notices = []
             if any(w.startswith("rerank_") for w in retrieval_warnings):
                 notices.append(_RERANK_FALLBACK_NOTICE)
-            if any(not w.startswith("rerank_") for w in retrieval_warnings):
+            if any(w.startswith(("embedding_", "vector_")) for w in retrieval_warnings):
                 notices.append(_VECTOR_FALLBACK_NOTICE)
+            if any(w.startswith("query_") for w in retrieval_warnings):
+                notices.append(_QUERY_FOCUS_NOTICE)
             saved_answer = (answer + "\n\n" + "\n".join(notices)).strip()
         history.add_message(
             conversation_id, "assistant", saved_answer,

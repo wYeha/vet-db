@@ -409,6 +409,18 @@ try {
     assert.equal(h.storedId(), null)
   })
 
+  await check('evidence gaps do not imply unavailable embeddings or reranker', {}, async (h) => {
+    const chat = h.mount().state; await flush()
+    const reply = h.delay('chat')
+    const sending = chat.send(); await flush()
+    reply.resolve({ answer: '', hits: [], retrieval_warnings: ['query_species_unsupported', 'query_intent_partial'] })
+    await sending
+    const message = chat.messages.value.at(-1)
+    assert.equal(message.focusPartial, true)
+    assert.equal(message.vectorFallback, false)
+    assert.equal(message.rerankFallback, false)
+  })
+
   const template = parse(read('src/views/ChatView.vue')).descriptor.template.content
   assert.match(template, /:disabled="loading \|\| restoring \|\| clearing"/)
   assert.match(template, /:disabled="loading \|\| restoring \|\| clearing \|\| !input.trim\(\)"/)

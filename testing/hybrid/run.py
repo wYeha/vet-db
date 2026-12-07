@@ -34,7 +34,7 @@ def metadata():
     except (OSError, subprocess.SubprocessError):
         revision, dirty = "unknown", True
     code = hashlib.sha256()
-    for relative in ("backend/app/routers/chat.py", "backend/app/vector_refinement.py", "backend/app/search_intent.py", "backend/app/ontology.py", "backend/app/relevance.py", "backend/app/reranking.py"):
+    for relative in ("backend/app/routers/chat.py", "backend/app/vector_refinement.py", "backend/app/search_intent.py", "backend/app/ontology.py", "backend/app/relevance.py", "backend/app/query_focus.py", "backend/app/reranking.py"):
         path = ROOT / relative
         if path.exists():
             code.update(relative.encode() + b"\0" + path.read_bytes())

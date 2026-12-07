@@ -159,8 +159,9 @@ async function send() {
       role: 'assistant',
       text: res.answer || '',
       hits: res.hits || [],
-      vectorFallback: (res.retrieval_warnings || []).some((w) => !w.startsWith('rerank_')),
+      vectorFallback: (res.retrieval_warnings || []).some((w) => w.startsWith('embedding_') || w.startsWith('vector_')),
       rerankFallback: (res.retrieval_warnings || []).some((w) => w.startsWith('rerank_')),
+      focusPartial: (res.retrieval_warnings || []).some((w) => w.startsWith('query_')),
     })
     if (res.conversation_id) {
       setConversationId(res.conversation_id)
@@ -296,6 +297,9 @@ const clearButtons = [
               </div>
               <div v-if="m.vectorFallback" class="msg-text muted">
                 Векторное уточнение недоступно. Показаны результаты обычного поиска.
+              </div>
+              <div v-if="m.focusPartial" class="msg-text muted">
+                В найденных фрагментах не подтверждены все условия запроса. Проверьте вид животного, тему и нужные сведения в источниках.
               </div>
               <div v-if="m.hits && m.hits.length" class="chat-hits">
                 <div v-for="(h, j) in m.hits" :key="j" class="hit">
