@@ -44,6 +44,72 @@ _CONTEXT_PREVENTION = re.compile(
     rf"(?:{_MEASURES}[^.!?;\n]{{0,120}}{_HERD_PREMISES}"
     rf"|{_HERD_PREMISES}[^.!?;\n]{{0,120}}{_MEASURES})", re.UNICODE
 )
+# Implicit diagnosis needs both an investigative action and clinical language
+# in a bounded clause. Neither a generic comparison nor scientific research is
+# enough. These are language cues, not disease/pathogen or host inference.
+_CLINICAL = re.compile(
+    rf"\b(?:инфекц{_SUFFIX}|болезн{_SUFFIX}|заболеван{_SUFFIX}"
+    rf"|симптом{_SUFFIX}|клиническ{_SUFFIX}|возбудител{_SUFFIX}"
+    r"|infections?|diseases?|illness(?:es)?|symptoms?|clinical|pathogens?)\b"
+)
+_DIAGNOSTIC_ACTION = re.compile(
+    rf"\b(?:различ(?:ить|ать|ают)|отлич(?:ить|ать|ают)|(?:подтверд|подтвержд){_SUFFIX}"
+    rf"|провер{_SUFFIX}\s+(?:подозрени{_SUFFIX}|наличи{_SUFFIX})"
+    rf"|(?:какие\s+)?(?:исследован{_SUFFIX}|анализ{_SUFFIX}|тест{_SUFFIX})"
+    rf"\s+(?:(?:нужно|следует|необходимо)\s+)?(?:провести|назначить|нужны|необходимы)"
+    r"|distinguish|differentiat(?:e|ing)|tell\s+apart|rule\s+out"
+    r"|confirm(?:ed|ing|ation)?|check(?:ing)?\s+(?:for|suspected)"
+    r"|test(?:ing)?\s+for"
+    r"|(?:which|what)\s+(?:tests?|examinations?|investigations?)"
+    r"\s+(?:are\s+(?:needed|required)|should\s+(?:we|be)|to\s+(?:perform|run)))\b"
+)
+_NONCLINICAL = re.compile(
+    rf"\b(?:software|programming|algorithms?|дизайн{_SUFFIX}|программ{_SUFFIX})\b"
+)
+# Bounded ordinary modifiers of husbandry objects. Do not skip arbitrary words:
+# that would also swallow the clinical object in "distinguish infection from diets".
+_OBJECT_MODIFIER = (
+    r"(?:два|две|разные|[а-я]{3,}(?:ый|ий|ой|ые|ие|ых|их|ого|его|ую|юю|ыми|ими)"
+    r"|different|two|the|commercial|standard|balanced|experimental|new|old"
+    r"|[a-z]{3,}(?:al|ary|ive|ic|ed))"
+)
+_NONDIAGNOSTIC_COMPARISON = re.compile(
+    rf"\b(?:различить|различать|отличить|отличать|сравн{_SUFFIX}"
+    r"|compare|distinguish|differentiate)\s+"
+    rf"(?:(?:between|между)\s+)?(?:{_OBJECT_MODIFIER}\s+){{0,3}}"
+    rf"(?:рацион{_SUFFIX}|корм{_SUFFIX}|освещен{_SUFFIX}|светов{_SUFFIX}"
+    r"|diets?|rations?|feeds?|feeding|nutrition|housing|lighting|light)\b"
+)
+_RESEARCH_TARGET = re.compile(
+    rf"\b(?:hypothes(?:is|es)|experiments?|research|stud(?:y|ies)"
+    rf"|гипотез{_SUFFIX}|эксперимент{_SUFFIX}|научн{_SUFFIX})\b"
+)
+_ACTION_BOUNDARY = re.compile(r"[,]|\b(?:and|but|и|но|а)\b")
+
+
+def _implicit_diagnosis(text: str) -> bool:
+    for clause in re.split(r"[.!?;\n]", text):
+        if _NONCLINICAL.search(clause):
+            continue
+        contexts = tuple(_CLINICAL.finditer(clause))
+        comparisons = tuple(_NONDIAGNOSTIC_COMPARISON.finditer(clause))
+        for action in _DIAGNOSTIC_ACTION.finditer(clause):
+            if any(match.start() <= action.start() < match.end() for match in comparisons):
+                continue
+            # Inspect the purpose/object of this action, not the entire question.
+            # Tests to compare diets and confirmation of a hypothesis are research
+            # even if illness is mentioned. A later clinical action stays eligible.
+            tail = _ACTION_BOUNDARY.split(clause[action.end():], maxsplit=1)[0]
+            cue = _CLINICAL.search(tail)
+            purpose = tail[:cue.start()] if cue else tail
+            if _RESEARCH_TARGET.search(purpose) or _NONDIAGNOSTIC_COMPARISON.search(purpose):
+                continue
+            if any(max(action.start(), cue.start()) - min(action.end(), cue.end()) <= 180
+                   for cue in contexts):
+                return True
+    return False
+
+
 _TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 _MAX_TOPIC_TOKENS = 8
 _MAX_VARIANTS = 4
@@ -58,7 +124,9 @@ def _groups(text: str) -> tuple[int, ...]:
     normalized = _norm(text)
     return tuple(
         i for i, pattern in enumerate(_PATTERNS)
-        if pattern.search(normalized) or (i == 0 and _CONTEXT_PREVENTION.search(normalized))
+        if pattern.search(normalized)
+        or (i == 0 and _CONTEXT_PREVENTION.search(normalized))
+        or (i == 1 and _implicit_diagnosis(normalized))
     )
 
 
@@ -69,6 +137,7 @@ def intent_terms(message: str) -> tuple[str, ...]:
     feeding, housing, quarantine, treatment. No match returns (). Translations are
     alternatives, not requirements; callers must not AND every returned term.
     Nearby measures + herd/premises cues also imply prevention (RU/EN).
+    Nearby clinical context + investigative action also imply diagnosis (RU/EN).
     """
     return tuple(dict.fromkeys(term for i in _groups(message) for term in _GROUPS[i][0]))
 

@@ -4,6 +4,85 @@ from app.query_focus import bird_species, extract
 
 
 @pytest.mark.parametrize("question", [
+    "Как различить раздражение и инфекционные болезни, какие исследования провести?",
+    "Как проверяют подозрение на инфекцию у кур, с чем различать?",
+    "Какие анализы нужны при симптомах болезни?",
+    "How do we check suspected infection?",
+    "Which tests are needed for clinical signs?",
+    "How to distinguish infection from irritation?",
+    "Диагностика инфекции",
+    "Clinical diagnosis",
+])
+def test_clinical_diagnosis_focus_has_no_generic_topic_anchor(question):
+    focus = extract(question)
+    assert "diagnosis" in focus.aspects
+    assert not focus.topics
+    assert ("aspect", "diagnosis") in focus.features("Diagnostic methods")
+
+
+@pytest.mark.parametrize("question", [
+    "Compare lighting regimes for quail",
+    "Как различить рационы для птиц с инфекцией?",
+    "Compare diets for chickens with infection",
+    "Какие исследования инфекции опубликованы?",
+    "How to distinguish software infection from a programming error?",
+])
+def test_nondiagnostic_comparisons_and_research_do_not_gain_diagnosis_focus(question):
+    assert "diagnosis" not in extract(question).aspects
+
+
+@pytest.mark.parametrize("question", [
+    "How to distinguish commercial feeds for chickens with infection?",
+    "Как различить промышленные корма для птиц с заболеванием?",
+    "Which tests are needed to compare diets for chickens with disease?",
+    "Какие исследования провести для сравнения разных рационов при инфекции?",
+    "How to confirm the hypothesis that lighting reduces infection rates?",
+    "Как подтвердить гипотезу о влиянии кормления на инфекцию?",
+    "Which tests are needed for experiments on infection rates?",
+])
+def test_research_and_modified_feed_comparison_do_not_gain_diagnosis_focus(question):
+    assert "diagnosis" not in extract(question).aspects
+
+
+@pytest.mark.parametrize("question", [
+    "How to confirm suspected infection with laboratory tests?",
+    "Как подтвердить наличие инфекции лабораторными исследованиями?",
+    "Distinguish commercial feeds and confirm suspected infection in chickens",
+    "Как подтвердить гипотезу о свете, какие анализы нужны при симптомах инфекции?",
+])
+def test_clinical_confirmation_focus_survives_research_or_feed_comparison(question):
+    assert "diagnosis" in extract(question).aspects
+
+
+@pytest.mark.parametrize("question", [
+    "Как проверить подозрение на инфекцию Pasteurella multocida?",
+    "Как проверить подозрение на инфекцией Pasteurella multocida?",
+])
+def test_generic_inflected_infection_does_not_hide_or_add_latin_anchor(question):
+    focus = extract(question)
+    assert [topic.name for topic in focus.topics] == ["pasteurella multocida"]
+    assert "diagnosis" in focus.aspects
+    assert focus.priority("P. multocida diagnosis")[0] == 0
+    assert focus.priority("Пастереллез: диагностика")[0] == 2
+
+
+@pytest.mark.parametrize("question", [
+    "Снижение аппетита и дефицита питания у перепелов",
+    "Как оценить дефицит и паразитов у птиц?",
+    "Подозрение на дефицит питания",
+    "Подозрение на дефицита питания",
+])
+def test_common_inflected_nouns_are_not_named_diseases(question):
+    assert not extract(question).topics
+
+
+def test_supplied_latin_and_russian_names_are_retained_without_inventing_aliases():
+    focus = extract("Как подтвердить инфекцию Pasteurella multocida, пастереллез?")
+    assert {topic.name for topic in focus.topics} == {"pasteurella multocida", "пастереллез"}
+    assert extract("Диагностика пастереллеза").priority("Pasteurella multocida diagnosis")[0] == 2
+
+
+@pytest.mark.parametrize("question", [
     "How do we prevent disease in birds?",
     "Clinical signs and diagnosis in chickens",
     "Diagnosis and treatment for quail",

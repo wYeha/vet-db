@@ -340,6 +340,14 @@ Poultry Health Guide — в `docs/CHAPTER_BOUNDARY_ANALYSIS.md`.
 не включён в chat usage. Ошибки и исчерпание бюджета сохраняют исходную
 гибридную выдачу с явным предупреждением об отсутствии проверки релевантности.
 
+Новые попытки отдельно сохраняют reported `usage.total_tokens` (либо unknown),
+резерв и исход в `rerank_usage_attempts`. Read-only отчёт:
+`python backend/manage_rerank.py --day YYYY-MM-DD`. Старые попытки без usage
+помечаются legacy; резерв не считается фактическим списанием. Для локального
+контроля `RETRIEVAL_TRACE_ENABLED=1` записывает bounded ignored трассы стадий
+поиска, отрывков и отсечений; по умолчанию off, HTTP-доступа к ним нет.
+[Порядок использования и ограничения](RETRIEVAL_DIAGNOSTICS.md).
+
 API и цена проверены по официальным страницам RouterAI:
 https://routerai.ru/pages/reranking и https://routerai.ru/models/cohere/rerank-5-fast
 (2026-12-01). Порог не интерпретируется как вероятность правильности ответа.

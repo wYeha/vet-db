@@ -211,6 +211,18 @@ def _ontology_row_to_hit(o: Dict[str, Any]) -> SearchHit:
 
 
 def _run_ontology(db, message, history_msgs, usage, collected, warnings=None, *, hybrid=False) -> str:
+    from .. import retrieval_trace as trace, reranking
+    reranking.reset_usage()
+    with trace.capture(message, "hybrid" if hybrid else "ontology"):
+        try:
+            return _run_ontology_core(db, message, history_msgs, usage, collected, warnings, hybrid=hybrid)
+        finally:
+            stats = reranking.last_usage()
+            if stats is not None:
+                trace.record("rerank_usage", **stats)
+
+
+def _run_ontology_core(db, message, history_msgs, usage, collected, warnings=None, *, hybrid=False) -> str:
     """Онтология-режим: ретрив по онтологии + уточнение страницы (без новых LLM).
 
     Модель НЕ пишет выводов по прочитанному — только помогает превратить фразу в
@@ -229,9 +241,13 @@ def _run_ontology(db, message, history_msgs, usage, collected, warnings=None, *,
     # Шаг 1 — ключевые слова (тот же дешёвый LLM-шаг, что и в inline-режиме).
     # history_msgs не используем: экран отдаёт хиты, а не ведёт диалог.
     keywords = _extract_keywords(message, usage)
+    from .. import retrieval_trace as trace
+    trace.record("keywords", keywords=keywords)
 
     # Шаг 2 — ретрив по онтологии (без контентного FTS); безопасно к старому index.db
     rows = _lookup_ontology(db, keywords)
+    trace.record("ontology_candidates", rows=[{k: r.get(k) for k in
+                 ("source_id", "page_index", "chapter_title", "kind", "score")} for r in rows])
 
     # Шаг 3 — этап 2: страница-фрагмент внутри главы (SQL-only, без LLM)
     try:
@@ -271,6 +287,7 @@ def _run_ontology(db, message, history_msgs, usage, collected, warnings=None, *,
         if not rows:
             hits = hits[:_ONTOLOGY_QUERY_LIMIT]
     _add_hits(collected, hits)
+    trace.record("final_results", hits=trace.hit_ids(hits), warnings=list(warnings or []))
     usage.tool_calls += 1
 
     # Вывода модели нет — ответ пустой, наверх уходят только хиты (плашки).

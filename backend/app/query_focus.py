@@ -36,6 +36,15 @@ _EN_COMMON_NOUNS = """disease infection condition measure sign issue problem
     section chapter recommendation practice source animal number case count
     amount level dose rate age day week month""".split()
 _STOP |= frozenset(word + ending for word in _EN_COMMON_NOUNS for ending in ("", "s"))
+# Inflected generic nouns after "подозрение на" are context, not named
+# illnesses. Keep this explicit: a broad suffix exclusion would hide real names.
+_STOP |= frozenset("""инфекцию инфекцией инфекциям инфекциями инфекциях инфекций
+    заболеванием заболевания заболеванию заболеваниями заболеваниях
+    болезнью болезням болезнями болезнях болезней
+    дефицит паразит""".split())
+_STOP |= frozenset(stem + ending
+                   for stem in ("дефицит", "паразит", "аппетит", "визит")
+                   for ending in ("", "а", "у", "ом", "е", "ы", "ов", "ам", "ами", "ах"))
 # Surface verb forms, not a ban on the productive clinical suffix -ит. Prefix
 # families cover ordinary motion/transfer verbs without excluding all -ит names.
 _RU_VERBS = frozenset(

@@ -34,12 +34,13 @@ def metadata():
     except (OSError, subprocess.SubprocessError):
         revision, dirty = "unknown", True
     code = hashlib.sha256()
-    for relative in ("backend/app/routers/chat.py", "backend/app/vector_refinement.py", "backend/app/search_intent.py", "backend/app/ontology.py", "backend/app/relevance.py", "backend/app/query_focus.py", "backend/app/reranking.py"):
+    for relative in ("backend/app/routers/chat.py", "backend/app/vector_refinement.py", "backend/app/search_intent.py", "backend/app/ontology.py", "backend/app/relevance.py", "backend/app/query_focus.py", "backend/app/reranking.py", "backend/app/retrieval_trace.py"):
         path = ROOT / relative
         if path.exists():
             code.update(relative.encode() + b"\0" + path.read_bytes())
     return {"index_fingerprint": fingerprint, "git_revision": revision, "working_tree_dirty": dirty,
             "retrieval_code_sha256": code.hexdigest(),
+            "trace_enabled": config.RETRIEVAL_TRACE_ENABLED,
             "keyword_model": config.LLM_MODEL, "embedding_model": config.EMBEDDING_MODEL,
             "rerank_enabled": config.RERANK_ENABLED, "rerank_model": config.RERANK_MODEL,
             "rerank_min_score": config.RERANK_MIN_SCORE,

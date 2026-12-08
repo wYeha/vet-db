@@ -11,6 +11,8 @@ import json
 import math
 import os
 import sqlite3
+import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +34,20 @@ class RerankError(Exception):
 _SCALE = 1_000_000_000  # Integer nanorubles avoid floating-point budget drift.
 _MAX_QUERY_CHARS = 4000
 _MAX_SQLITE_INT = 2 ** 63 - 1
+_usage: ContextVar[dict | None] = ContextVar("rerank_usage", default=None)
+
+
+def reset_usage() -> None:
+    """Clear request-local usage before retrieval (also cleared by rank)."""
+    _usage.set(None)
+
+
+def last_usage() -> dict | None:
+    """Return a detached snapshot of this context's latest reserved attempt."""
+    value = _usage.get()
+    return dict(value) if value is not None else None
+
+
 _PROTECTED_PATHS = (
     "DB_PATH", "HISTORY_DB_PATH", "VECTOR_DB_PATH", "VECTORS_DB_PATH",
     "EMBEDDING_DB_PATH", "EMBEDDING_BUDGET_DB_PATH",
@@ -149,7 +165,7 @@ def _today() -> str:
     return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
 
 
-def _reserve(settings: _Settings, tokens: int) -> None:
+def _reserve(settings: _Settings, tokens: int) -> dict:
     # Round each reservation UP; round the daily cap DOWN. No refunds, including
     # invalid JSON, timeouts, redirects, provider errors, and unknown outcomes.
     cost = _integer_units(Decimal(tokens) * settings.rate / 1000, round_up=True)
@@ -174,7 +190,23 @@ def _reserve(settings: _Settings, tokens: int) -> None:
             raise RerankError("rerank_budget_exceeded", 429)
         cx.execute("UPDATE rerank_budget_daily SET attempts=attempts+1, "
                    "reserved_nanorub=reserved_nanorub+? WHERE day_utc=?", (cost, day))
+        cx.execute("CREATE TABLE IF NOT EXISTS rerank_usage_attempts ("
+                   "attempt_id TEXT PRIMARY KEY, day_utc TEXT NOT NULL, model TEXT NOT NULL, "
+                   "documents INTEGER NOT NULL, document_chars INTEGER NOT NULL, "
+                   "reserved_tokens INTEGER NOT NULL, reported_total_tokens BLOB, "
+                   "outcome TEXT NOT NULL CHECK(outcome IN ('reserved','success',"
+                   "'rerank_network_error','rerank_provider_rate_limit',"
+                   "'rerank_provider_error','rerank_response_invalid')))")
+        pending = _usage.get() or {}
+        attempt = dict(attempt_id=str(uuid.uuid4()), model=settings.model,
+                       documents=pending.get("documents", 0),
+                       document_chars=pending.get("document_chars", 0),
+                       reserved_tokens=tokens, reported_total_tokens=None, outcome="reserved")
+        cx.execute("INSERT INTO rerank_usage_attempts VALUES (?,?,?,?,?,?,?,?)",
+                   (attempt["attempt_id"], day, settings.model, attempt["documents"],
+                    attempt["document_chars"], tokens, None, "reserved"))
         cx.commit()
+        return attempt
     except (sqlite3.Error, OSError, OverflowError):
         raise RerankError("rerank_budget_unavailable") from None
     finally:
@@ -184,6 +216,38 @@ def _reserve(settings: _Settings, tokens: int) -> None:
 
 def _reject_constant(_):
     raise ValueError
+
+
+def _reported_tokens(content: bytes) -> int | None:
+    try:
+        body = json.loads(content, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+        usage = body.get("usage") if isinstance(body, dict) else None
+        value = usage.get("total_tokens") if isinstance(usage, dict) else None
+        return value if type(value) is int and value >= 0 else None
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        return None
+
+
+def _finish_usage(settings: _Settings, outcome: str, reported: int | None) -> None:
+    attempt = last_usage()
+    if attempt is None:
+        return
+    attempt.update(outcome=outcome, reported_total_tokens=reported)
+    _usage.set(attempt)
+    # Reporting must never hide a valid result or replace a sanitized error.
+    # Keep oversized JSON integers exactly, rather than inventing unknown/zero.
+    cx = None
+    try:
+        cx = sqlite3.connect(settings.ledger, timeout=5)
+        with cx:
+            cx.execute("UPDATE rerank_usage_attempts SET outcome=?, reported_total_tokens=? "
+                       "WHERE attempt_id=?", (outcome, reported if reported is None or
+                       reported <= _MAX_SQLITE_INT else str(reported), attempt["attempt_id"]))
+    except (sqlite3.Error, OSError, OverflowError):
+        pass
+    finally:
+        if cx is not None:
+            cx.close()
 
 
 def _unique_object(pairs):
@@ -231,6 +295,7 @@ def rank(query: str, documents: list[str]) -> list[tuple[int, float]]:
     Byte-token reservation counts the query once per document plus framing;
     optional provider usage never reduces the conservative reservation.
     """
+    reset_usage()
     settings = _settings()
     if (not isinstance(query, str) or not query.strip() or len(query) > _MAX_QUERY_CHARS
             or not isinstance(documents, (list, tuple)) or len(documents) > settings.max_documents):
@@ -248,7 +313,14 @@ def rank(query: str, documents: list[str]) -> list[tuple[int, float]]:
     if not documents:
         return []
     tokens = document_bytes + len(documents) * query_bytes + 64 * (len(documents) + 1)
-    _reserve(settings, tokens)
+    _usage.set(dict(documents=len(documents), document_chars=sum(map(len, documents))))
+    try:
+        attempt = _reserve(settings, tokens)
+    except RerankError:
+        reset_usage()
+        raise
+    _usage.set(attempt)
+    reported = None
     try:
         with httpx.Client(timeout=settings.timeout, follow_redirects=False, trust_env=False) as client:
             response = client.post(
@@ -256,10 +328,17 @@ def rank(query: str, documents: list[str]) -> list[tuple[int, float]]:
                 headers={"Authorization": "Bearer " + settings.key},
                 json={"model": settings.model, "query": query, "documents": documents, "top_n": len(documents)},
             )
+        reported = _reported_tokens(response.content)
         if response.status_code == 429:
             raise RerankError("rerank_provider_rate_limit", 429)
         if response.status_code != 200:
             raise RerankError("rerank_provider_error", 502)
+        result = _parse_results(response.content, len(documents))
     except (httpx.HTTPError, httpx.InvalidURL, OSError):
+        _finish_usage(settings, "rerank_network_error", reported)
         raise RerankError("rerank_network_error", 502) from None
-    return _parse_results(response.content, len(documents))
+    except RerankError as error:
+        _finish_usage(settings, error.code, reported)
+        raise
+    _finish_usage(settings, "success", reported)
+    return result

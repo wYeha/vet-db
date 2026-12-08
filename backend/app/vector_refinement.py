@@ -8,6 +8,7 @@ from .schemas import SearchHit
 from .snippets import safe_snippet
 from .vectors import VectorError, store
 from .species import detect_query_species, source_species, tier_of
+from . import retrieval_trace as trace
 
 log = logging.getLogger("vetai.hybrid")
 
@@ -151,16 +152,23 @@ def _intent_fts(db, keywords, message, scope, limit=30):
     queries = query_variants(keywords, message)
     queries += list(filter(None, (build_match_query(keywords), build_or_match_query(keywords))))
     for query in dict.fromkeys(queries):
+        inspected = []
         for row in ontology._page_candidates(db, query, *scope, limit=limit):
             key = row["source_id"], row["page_index"]
-            if key in seen or ontology._is_bibliography(row["markdown"]):
+            bibliography = False if key in seen else ontology._is_bibliography(row["markdown"])
+            if trace.active():
+                inspected.append(dict(source_id=key[0], page_index=key[1], rank=row["rank"],
+                                      excluded="duplicate" if key in seen else "bibliography" if bibliography else None))
+            if key in seen or bibliography:
                 continue
             seen.add(key)
             found.append(SearchHit(type="page", source_id=key[0], page_index=key[1],
                                    source_title=row["source_title"], snippet=safe_snippet(row["snip"]),
                                    score=row["rank"], precise=True, retrieval_method="fts"))
             if len(found) >= limit:
+                trace.record("fts_probe", query=query, scope=scope, limit=limit, inspected=inspected, early_stop=True)
                 return found
+        trace.record("fts_probe", query=query, scope=scope, limit=limit, inspected=inspected, early_stop=False)
     return found
 
 
@@ -170,15 +178,18 @@ def _expanded(db, rows, keywords, message, baseline):
     try:
         ranges = ontology._chapter_ranges(db, {r.get("source_id") for r in rows}) if rows else {}
         scopes = list(dict.fromkeys(_scope(r, ranges) for r in rows))[:8]
+        trace.record("scopes", scopes=scopes)
         species, sources = detect_query_species(message), source_species(db)
         fts, vector, branches = [], [], {}
         # Reserve capacity for both global branches even with eight local scopes.
         for scope in scopes:
             local = _intent_fts(db, keywords, message, scope, 12)
+            trace.record("branch_fts", scope=scope, available=trace.hit_ids(local), selected=trace.hit_ids(local[:3]))
             fts.extend(local[:3])
             for h in local[:3]: branches.setdefault((h.source_id,h.page_index), set()).add("chapter_fts")
         # A non-empty but wrong ontology must not close off the rest of the corpus.
         global_fts = _intent_fts(db, keywords, message, (None,None,None), 16)
+        trace.record("branch_fts", scope=(None,None,None), available=trace.hit_ids(global_fts), selected=trace.hit_ids(global_fts))
         fts.extend(global_fts)
         for h in global_fts: branches.setdefault((h.source_id,h.page_index), set()).add("global_fts")
         warnings = []
@@ -186,8 +197,14 @@ def _expanded(db, rows, keywords, message, baseline):
             if not embeddings.configured():
                 raise VectorError("embedding_not_configured")
             snapshot = store.get()
+            if trace.active():
+                trace.record("vector_snapshot", corpus_id=snapshot.corpus_id, mapped_chunks=len(snapshot.rows), partial_coverage=snapshot.partial_coverage)
             mapped = {(r["source_id"],r["page_index"]) for r in snapshot.rows}
             allowed = _allowed_pages(db, mapped)
+            if trace.active():
+                excluded = sorted(mapped - allowed)
+                trace.record("vector_eligibility", mapped_pages=len(mapped), allowed_pages=len(allowed),
+                             excluded_pages=excluded[:256], excluded_pages_truncated=len(excluded)>256)
             candidates = snapshot.candidates(allowed_pages=allowed)
             if candidates:
                 query = embeddings.embed_query(message, model=snapshot.model)
@@ -195,19 +212,24 @@ def _expanded(db, rows, keywords, message, baseline):
                 for scope in scopes + [(None,None,None)]:
                     ids = tuple(j for j in candidates if _within(snapshot.rows[j]["source_id"],snapshot.rows[j]["page_index"],scope))
                     is_global = scope == (None,None,None)
+                    raw = snapshot.search_scores(scores,50 if is_global else 3,ids)
                     hits = [SearchHit(type="page", precise=True, retrieval_method="vector",
                                      **{k:v for k,v in h.items() if k != "mapping_method"})
-                            for h in snapshot.search_scores(scores,50 if is_global else 3,ids)
+                            for h in raw
                             if h["cosine_score"] >= config.VECTOR_MIN_COSINE]
                     if is_global:
                         if species:
                             hits.sort(key=lambda h:tier_of(h,species,sources))
                         hits = hits[:16]
+                    trace.record("branch_vector", scope=scope, threshold=config.VECTOR_MIN_COSINE,
+                                 available=[{k:h.get(k) for k in ("source_id","page_index","chunk_id","cosine_score")} for h in raw],
+                                 selected=trace.hit_ids(hits))
                     vector.extend(hits)
                     for h in hits: branches.setdefault((h.source_id,h.page_index),set()).add("global_vector" if is_global else "chapter_vector")
         except VectorError as exc:
             warnings.append(exc.code)
         fused = rrf(fts,vector)  # <= (8*3+16)*2 == 80 before ordering
+        trace.record("fusion", hits=trace.hit_ids(fused))
         texts = {}
         keys = [(h.source_id,h.page_index) for h in fused]
         if keys:
@@ -230,10 +252,12 @@ def _expanded(db, rows, keywords, message, baseline):
         log.info("candidate pool scopes=%d fts=%d vector=%d unique=%d routes=%s",len(scopes),len(fts),len(vector),len(fused),
                  {k:sum(k in v for v in branches.values()) for k in ("chapter_fts","global_fts","chapter_vector","global_vector")})
         chosen = fused if fused else baseline
+        trace.record("candidate_order", hits=trace.hit_ids(chosen))
         if config.RERANK_ENABLED:
             from .relevance import select
             chosen, rerank_warnings = select(db, message, chosen)
             warnings.extend(rerank_warnings)
+        trace.record("hybrid_top10", hits=trace.hit_ids(chosen[:10]), warnings=warnings)
         return chosen[:10], warnings
     except sqlite3.Error:
         return baseline,["vector_refinement_unavailable"]

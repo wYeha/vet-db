@@ -11,6 +11,7 @@ data/*.db-wal
 data/*.db-shm
 data/vector-dumps/
 data/hybrid-evaluation/
+data/retrieval-traces/
 data/pytest-*/
 data/dump-cache/
 data/article-links-cache/

@@ -8,6 +8,107 @@ from app.search_intent import intent_score, intent_terms, query_variants
 
 
 @pytest.mark.parametrize("message", [
+    "Как различить раздражение и инфекционные болезни, какие исследования провести?",
+    "Как проверяют подозрение на инфекцию Pasteurella multocida у кур, с чем различать?",
+    "Какие анализы нужны при симптомах болезни?",
+    "Какими исследованиями подтвердить наличие инфекции?",
+    "Как отличают инфекцию от раздражения?",
+    "Как подтверждают наличие инфекции?",
+    "How to distinguish infection from irritation?",
+    "How do we check suspected infection in chickens?",
+    "Which tests are needed for birds with clinical signs?",
+    "What investigations should we perform for these symptoms?",
+    "How can we rule out disease?",
+    "Testing for infection in poultry",
+    "How is suspected infection confirmed?",
+])
+def test_implicit_clinical_diagnosis_is_shared_ru_en(message):
+    assert intent_terms(message) == intent_terms("diagnosis")
+    assert intent_score(message, "Лабораторная диагностика") == 1.0
+    assert intent_score("diagnosis", message) == 1.0
+    variants = query_variants("Pasteurella multocida", message)
+    assert 1 <= len(variants) <= 4
+    assert variants[0].startswith(f'({build_match_query("Pasteurella multocida")}) AND (')
+    assert '"diagnos' in variants[0]
+
+
+@pytest.mark.parametrize("message", [
+    "Как различить режимы освещения у перепелов?",
+    "Какие исследования провести для сравнения рационов?",
+    "Compare diets for chickens with infection",
+    "Как различить рационы для птиц с инфекцией?",
+    "How to distinguish lighting for birds with clinical signs?",
+    "How to distinguish between diets for birds with infection?",
+    "How to distinguish feeding methods for animals with disease?",
+    "How to distinguish software infection from a programming error?",
+    "Какие исследования инфекции опубликованы в журнале?",
+    "Scientific research on infection in poultry",
+    "Which research design compares infection rates?",
+    "How to confirm the software design?",
+    "Как подтвердить дизайн исследования?",
+    "How to distinguish these two designs? Disease is discussed elsewhere.",
+    "How to distinguish " + "neutral " * 40 + "disease?",
+])
+def test_implicit_diagnosis_does_not_promote_generic_comparison_or_research(message):
+    assert "diagnosis" not in intent_terms(message)
+
+
+def test_implicit_diagnosis_preserves_other_intents_and_topic_aliases():
+    question = "Как различить инфекционные болезни и какие исследования провести при смене условий содержания?"
+    assert intent_terms(question) == intent_terms("diagnosis housing")
+    keywords = "Pasteurella multocida пастереллез"
+    variants = query_variants(keywords, question)
+    assert len(variants) <= 4
+    assert variants[-2] == build_match_query(keywords)
+    assert "пастереллез" not in query_variants("Pasteurella multocida", question)[0]
+    assert "pasteurella" not in query_variants("пастереллез", question)[0]
+
+
+def test_nondiagnostic_comparison_does_not_suppress_separate_clinical_action():
+    message = "Как различить рационы и какие анализы нужны при симптомах инфекции?"
+    assert intent_terms(message) == intent_terms("diagnosis feeding")
+    assert "diagnosis" in intent_terms(
+        "Distinguish diets and explain which tests are needed for clinical signs"
+    )
+
+
+@pytest.mark.parametrize("message", [
+    "How to distinguish commercial feeds for chickens with infection?",
+    "How to distinguish different balanced diets for birds with disease?",
+    "How to differentiate experimental lighting for animals with clinical signs?",
+    "Как различить промышленные корма для кур с инфекцией?",
+    "Как отличить сбалансированные рационы для птиц с заболеванием?",
+    "Which tests are needed to compare diets for chickens with disease?",
+    "What investigations should we perform to compare commercial feeds for birds with infection?",
+    "Какие исследования провести для сравнения разных рационов при болезни птиц?",
+    "Какие анализы нужны для эксперимента о влиянии света на инфекцию?",
+    "How to confirm the hypothesis that lighting reduces infection rates?",
+    "How to confirm hypotheses about disease rates?",
+    "Which tests are needed for research on infection rates?",
+    "What tests are needed for an experiment on disease prevention?",
+    "Как подтвердить гипотезу о влиянии кормления на инфекцию?",
+])
+def test_research_purposes_and_modified_husbandry_objects_are_not_diagnosis(message):
+    assert "diagnosis" not in intent_terms(message)
+    assert intent_score("diagnosis", message) == 0.0
+    assert '"diagnos' not in query_variants("poultry", message)[0]
+
+
+@pytest.mark.parametrize("message", [
+    "How to confirm suspected infection with laboratory tests?",
+    "Как подтвердить наличие инфекции лабораторными исследованиями?",
+    "How to distinguish infection from dietary irritation?",
+    "Distinguish commercial feeds and confirm suspected infection in chickens",
+    "Какие исследования провести для сравнения рационов и как подтвердить инфекцию?",
+    "How to confirm the hypothesis about lighting and which tests are needed for suspected infection?",
+    "Как подтвердить гипотезу о свете, какие анализы нужны при симптомах инфекции?",
+])
+def test_clinical_confirmation_and_independent_diagnostic_actions_survive(message):
+    assert "diagnosis" in intent_terms(message)
+    assert intent_score("diagnosis", message) == 1.0
+
+
+@pytest.mark.parametrize("message", [
     "ПРОФИЛАКТИЧЕСКИЕ меры", "профилактикой", "предупреждение заболеваний",
     "предупредить болезнь", "предотвращение инфекции", "предотвратить инфекцию",
     "вакцинацией", "preventing disease", "prophylactic measures", "vaccination",
