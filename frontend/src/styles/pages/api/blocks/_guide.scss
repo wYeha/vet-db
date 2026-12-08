@@ -1,0 +1,116 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.api-guide {
+  max-width: 1150px;
+}
+.api-guide__intro-note {
+  margin: -10px 0 30px;
+  font-size: 13px;
+  max-width: 800px;
+}
+.api-guide h2 {
+  font-size: 19px;
+  font-weight: 600;
+  margin: 0 0 18px;
+}
+.api-guide p {
+  margin: 14px 0;
+}
+.api-guide .panel {
+  margin-bottom: 20px;
+  padding: 28px;
+}
+.api-guide pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 22px;
+  border-radius: v.$radius-sm;
+  background: v.$code-bg;
+  color: v.$code-text;
+  font-size: 12px;
+  line-height: 1.8;
+  tab-size: 2;
+}
+.api-guide code {
+  font-family: v.$mono;
+  overflow-wrap: anywhere;
+  font-size: 0.92em;
+}
+.api-guide pre code {
+  overflow-wrap: normal;
+}
+.api-guide__notice {
+  border-left: 2px solid v.$notice-border;
+  background: v.$notice-bg;
+  padding: 16px 20px;
+  border-radius: 0 v.$radius-sm v.$radius-sm 0;
+}
+.api-guide__notice p {
+  margin-bottom: 0;
+}
+.api-guide__example-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.api-guide__example-tools .field {
+  width: auto;
+  margin: 0 6px;
+  padding: 8px;
+}
+.api-guide__result-fields {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
+  gap: 18px 24px;
+  margin: 24px 0;
+}
+.api-guide__result-fields dt {
+  font-family: v.$mono;
+  font-weight: 600;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.api-guide__result-fields dd {
+  margin: 0;
+}
+.api-guide__table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.api-guide table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.api-guide th,
+.api-guide td {
+  padding: 16px 12px;
+  border-bottom: 1px solid v.$line;
+  vertical-align: top;
+}
+.api-guide th {
+  color: v.$muted;
+  font-weight: 500;
+  font-size: 12px;
+}
+.api-guide p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@include m.phone {
+  .api-guide .panel {
+    padding: 18px;
+  }
+  .api-guide pre {
+    padding: 16px;
+  }
+  .api-guide__result-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .api-guide__result-fields dd {
+    margin-bottom: 14px;
+  }
+}

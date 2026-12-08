@@ -211,6 +211,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as Vue from 'vue'
 import MarkdownIt from 'markdown-it'
+import { JSDOM } from 'jsdom'
+import * as readerHighlight from './src/utils/readerHighlight.js'
+import * as resultLink from './src/utils/resultLink.js'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 
 const route = Vue.reactive({ query: { page: '2' } })
@@ -231,11 +234,15 @@ function component(file) {
   code = code.replace(/^import (.+) from ['"]([^'"]+)['"]\s*$/gm, (_, bindings, name) => {
     if (name === 'vue') return `const ${bindings.replace(/\bas\b/g, ':')} = Vue`
     if (name === 'markdown-it') return ''
-    if (name === 'vue-router') return 'const useRoute = () => route'
+    if (name === 'vue-router') return `const useRoute = () => route; const useRouter = () => ({
+      push(location) { route.query = location.query; return Promise.resolve() }
+    })`
     if (name === '../api/client') return ''
+    if (name === '../utils/readerHighlight.js') return 'const { highlightReader } = readerHighlight'
+    if (name === '../utils/resultLink') return 'const { routeEvidence } = resultLink'
     return `const ${bindings} = {}`
   })
-  const c = new Function('Vue', 'MarkdownIt', 'route', 'api', `${code}; return component`)(Vue, MarkdownIt, route, api)
+  const c = new Function('Vue', 'MarkdownIt', 'route', 'api', 'readerHighlight', 'resultLink', `${code}; return component`)(Vue, MarkdownIt, route, api, readerHighlight, resultLink)
   c.render = () => null
   return c
 }
@@ -251,24 +258,28 @@ const mdProps = Vue.reactive({
 const Markdown = component('src/components/MarkdownView.vue')
 const mdApp = renderer.createApp({ render: () => Vue.h(Markdown, mdProps) })
 const mdRoot = mdApp.mount({})
-const html = () => mdRoot.$.subTree.component.setupState.rendered
+const mdDom = new JSDOM('<div></div>').window.document.querySelector('div')
+mdRoot.$.subTree.component.setupState.root = mdDom
+async function settle() { for (let i = 0; i < 10; i++) await Vue.nextTick() }
+await settle()
+const html = () => mdDom.innerHTML
 assert.match(html(), /src="\/api\/sources\/7\/image\?filename=img-29.jpeg"/)
 assert.match(html(), /filename=figure%201.PNG/)
-assert.match(html(), /<mark>disease<\/mark>/)
+assert.match(html(), /<mark data-search-highlight="">disease<\/mark>/)
 assert.match(html(), /alt="disease"/)
 assert.ok(!html().includes('<script>'))
 assert.ok(html().includes('&lt;script&gt;'))
 for (const src of ['https://evil.invalid/a.png', '//evil.invalid/a.png', '../../a.png', '..%2F..%2Fa.png', 'a%252fb.png', 'a.svg', 'a%5Cb.png', 'a.png?x=1']) {
   mdProps.source = `![safe](${src})`
-  await Vue.nextTick()
+  await settle()
   assert.ok(!html().includes('<img'), src)
 }
 mdProps.source = '![image](img-29.jpeg)'
 mdProps.sourceId = 8
-await Vue.nextTick()
+await settle()
 assert.match(html(), /\/sources\/8\/image/)
 mdProps.sourceId = null
-await Vue.nextTick()
+await settle()
 assert.ok(!html().includes('<img'))
 mdApp.unmount()
 
@@ -276,7 +287,6 @@ const Reader = component('src/views/ReaderView.vue')
 const id = Vue.ref('7')
 const readerApp = renderer.createApp({ render: () => Vue.h(Reader, { id: id.value }) })
 const root = readerApp.mount({})
-async function settle() { for (let i = 0; i < 10; i++) await Vue.nextTick() }
 await settle()
 const state = () => root.$.subTree.component.setupState
 assert.deepEqual(calls, [['7', 2]])
@@ -289,11 +299,26 @@ state().gotoHit({ page_index: 29 })
 await settle()
 assert.equal(state().pageIndex, 29)
 assert.equal(state().highlight, 'disease')
-assert.equal(route.query.page, '100')
+assert.equal(route.query.page, 29)
+assert.equal(route.query.find, 'disease')
+delete route.query.find
 route.query.page = 'invalid'
 await settle()
 assert.equal(state().pageIndex, 0)
 assert.equal(state().highlight, '')
+// Updating the selected quote on the same page must not fetch or search again.
+const beforeQuote = calls.length
+route.query.quote = 'Selected source fragment'
+await settle()
+assert.equal(state().evidence, 'Selected source fragment')
+assert.equal(calls.length, beforeQuote)
+state().updateEvidenceMatch(true)
+assert.equal(state().evidenceMatch, true)
+state().next()
+await settle()
+assert.equal(state().evidence, '')
+assert.equal(route.query.quote, undefined)
+assert.equal(state().pageIndex, 1)
 id.value = '8'
 route.query.page = '6'
 await settle()
@@ -382,6 +407,21 @@ assert.equal(state().source.title, 'last book')
 assert.equal(state().toc[0].title, 'toc 12')
 assert.equal(state().markdown, 'page 11')
 assert.equal(state().loading, false)
+// An invalid route must invalidate a pending valid page, not reuse its text.
+let invalidatedPage
+api.page = () => new Promise(resolve => { invalidatedPage = resolve })
+route.query.page = '12'
+await settle()
+route.query.page = '999999'
+route.query.quote = 'quote for invalid page'
+await settle()
+assert.equal(state().markdown, '')
+assert.ok(state().error)
+invalidatedPage(page(12, 'stale valid page'))
+await settle()
+assert.equal(state().markdown, '')
+assert.ok(state().error)
+assert.equal(state().pageLoading, false)
 readerApp.unmount()
 console.log('Vue reader regressions passed')
 '''

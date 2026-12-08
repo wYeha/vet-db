@@ -1,0 +1,147 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.search-history {
+  background: v.$paper;
+  border-radius: 18px;
+  padding: 20px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.search-history__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 20px 8px;
+}
+.search-history__head h2 {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.search-history__head .icon-btn {
+  width: 29px;
+  height: 29px;
+  padding: 8px;
+}
+.search-history__head .app-icon {
+  width: 14px;
+  height: 14px;
+}
+.search-history__filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid v.$line;
+  padding: 8px 10px;
+  border-radius: 20px;
+}
+.search-history__filter .app-icon {
+  width: 13px;
+  height: 13px;
+  color: v.$icon-muted;
+}
+.search-history__filter input {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 12px;
+  color: v.$ink;
+}
+.search-history__list {
+  @include m.scroll;
+  min-height: 0;
+  flex: 1;
+  padding: 12px 0;
+}
+.search-history__empty {
+  padding: 30px 12px;
+  text-align: center;
+  color: v.$muted;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.search-history__item {
+  display: flex;
+  gap: 9px;
+  text-align: left;
+  width: 100%;
+  padding: 16px 10px;
+  border: 0;
+  border-bottom: 1px solid v.$line;
+  background: transparent;
+  color: v.$ink;
+  border-radius: 8px;
+}
+.search-history__item > .app-icon {
+  width: 14px;
+  height: 14px;
+  color: v.$icon-muted;
+  margin-top: 2px;
+}
+.search-history__item:hover,
+.search-history__item--active {
+  background: v.$canvas;
+}
+.search-history__item-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+}
+.search-history__title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-history__meta {
+  font-size: 11px;
+  color: v.$muted;
+}
+.search-history__new {
+  width: 100%;
+  border-radius: 22px;
+  font-size: 12px;
+  padding: 10px 12px;
+}
+.search-history__new .app-icon {
+  width: 15px;
+  height: 15px;
+}
+.search-history .search-history__close,
+.search-history__backdrop {
+  display: none;
+}
+@include m.compact {
+  .search-history {
+    display: none;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: min(320px, 90vw);
+    border-radius: 18px 0 0 18px;
+    z-index: 51;
+    padding: 24px 18px;
+  }
+  .search-history--open {
+    display: flex;
+  }
+  .search-history .search-history__close {
+    display: inline-flex;
+  }
+  .search-history__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: v.$backdrop;
+    border: 0;
+    z-index: 50;
+    cursor: default;
+    backdrop-filter: blur(3px);
+  }
+}

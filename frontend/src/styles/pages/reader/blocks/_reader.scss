@@ -1,0 +1,150 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.reader-page {
+  max-width: 1600px;
+}
+.reader-page__back {
+  display: inline-block;
+  font-size: 12px;
+  color: v.$muted;
+  margin-bottom: 16px;
+}
+.reader-page .page-header__title {
+  font-size: 24px;
+  letter-spacing: -0.5px;
+}
+.reader-page__layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.reader-page__sidebar {
+  min-width: 0;
+  background: v.$paper;
+  border: 1px solid v.$line;
+  border-radius: v.$radius;
+  overflow: hidden;
+}
+.reader-page__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px;
+  border-bottom: 1px solid v.$line;
+}
+.reader-page__search input {
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  font-size: 11px;
+}
+.reader-page__search .icon-btn {
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+}
+.reader-page__search .app-icon {
+  width: 15px;
+  height: 15px;
+}
+.reader-page__toc {
+  display: none;
+}
+.reader-page__content {
+  min-width: 0;
+}
+.reader-page__evidence {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid v.$line;
+  border-radius: v.$radius-sm;
+  background: v.$notice-bg;
+  color: v.$secondary-ink;
+  font-size: 12px;
+}
+.reader-page__results {
+  @include m.scroll;
+  max-height: 300px;
+  padding: 14px;
+  border-bottom: 1px solid v.$line;
+}
+.reader-page__result-count {
+  margin: 0 0 12px;
+  color: v.$muted;
+  font-size: 11px;
+}
+.reader-page__result {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 12px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid v.$line;
+  color: v.$ink;
+  font-size: 12px;
+}
+.reader-page__result .snippet {
+  display: block;
+  font-size: 12px;
+}
+.reader-page__pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+  color: v.$muted;
+  font-size: 12px;
+}
+.reader-page__pager .btn {
+  padding: 8px 13px;
+  font-size: 12px;
+}
+.reader-page__pager input {
+  width: 60px;
+  padding: 7px;
+  margin: 0 5px;
+}
+.reader-page__source {
+  font-size: 12px;
+  color: v.$muted;
+}
+@include m.compact {
+  .reader-page__layout {
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+@include m.mobile {
+  .reader-page__toc-desktop {
+    display: none;
+  }
+  .reader-page__toc {
+    display: block;
+  }
+  .reader-page__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reader-page__toc > summary {
+    display: block;
+    cursor: pointer;
+    padding: 14px 20px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .reader-page__toc > summary::after {
+    content: '⌄';
+    float: right;
+    color: v.$muted;
+  }
+  .reader-page__toc .toc-tree__title {
+    display: none;
+  }
+  .reader-page__toc .toc-tree {
+    max-height: 35vh;
+    padding-top: 0;
+  }
+}

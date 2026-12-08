@@ -1,0 +1,67 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.search-composer {
+  margin: 14px 26px 8px;
+  flex: none;
+}
+.search-composer__field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid v.$input-border;
+  background: linear-gradient(110deg, v.$glass, v.$composer-tint);
+  border-radius: v.$radius;
+  box-shadow: 0 2px 6px v.$shadow-subtle;
+}
+.search-composer__field > .app-icon {
+  width: 16px;
+  height: 16px;
+  color: v.$icon-muted;
+  margin-left: 2px;
+}
+.search-composer input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: v.$ink;
+  font-size: 14px;
+}
+.search-composer input::placeholder {
+  color: v.$muted;
+}
+.search-composer__submit {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: v.$ink;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: v.$paper;
+  flex: none;
+}
+.search-composer__note {
+  text-align: center;
+  font-size: 11px;
+  color: v.$muted;
+  margin: 10px 0 0;
+}
+@include m.phone {
+  .search-composer {
+    margin: 8px 10px 6px;
+  }
+  .search-composer__field {
+    padding: 10px;
+    gap: 7px;
+  }
+  .search-composer input {
+    font-size: 13px;
+  }
+  .search-composer__note {
+    font-size: 10px;
+  }
+}

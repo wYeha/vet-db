@@ -1,0 +1,42 @@
+@use '../variables' as v;
+.confirm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  padding: 18px;
+  display: grid;
+  place-items: center;
+  background: v.$modal-backdrop;
+  backdrop-filter: blur(4px);
+}
+.confirm-modal__card {
+  background: v.$paper;
+  border: 1px solid v.$line;
+  border-radius: v.$radius;
+  box-shadow: v.$shadow;
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+}
+.confirm-modal__title {
+  margin: 0 0 12px;
+  font-size: 21px;
+  font-weight: 600;
+}
+.confirm-modal__message {
+  margin: 0 0 24px;
+  color: v.$muted;
+}
+.confirm-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity v.$duration;
+}
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}

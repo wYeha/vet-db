@@ -1,0 +1,14 @@
+@use '../../../variables' as v;
+.sources-page__open {
+  margin-left: 12px;
+  color: v.$muted;
+}
+.sources-page .resource-card__meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sources-page__open {
+  margin-left: auto;
+}

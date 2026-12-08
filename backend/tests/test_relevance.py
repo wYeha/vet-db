@@ -28,6 +28,8 @@ def test_rerank_orders_and_removes_weak_hits(monkeypatch):
     assert not warnings and len(result)==1
     assert result[0].page_index==1 and result[0].rerank_score==.9
     assert 'cleaning pens' in seen[0][1][1]
+    assert result[0].evidence == 'Prevention: cleaning pens and deworming pigs.'
+    assert hits()[0].evidence is None
 
 
 def test_can_return_empty_without_reattaching_baseline(monkeypatch):

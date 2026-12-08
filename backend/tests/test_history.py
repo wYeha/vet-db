@@ -117,6 +117,20 @@ def test_chat_creates_conversation_and_saves_two_messages(monkeypatch):
     assert msgs[1]["usage"] is not None
 
 
+def test_selected_evidence_roundtrips_history_without_model_call(monkeypatch):
+    monkeypatch.setattr(chat_mod.llm, "chat_completion", lambda *a, **k: pytest.fail("must not call model"))
+    quote = "Выбранный **отрывок** страницы. [...] Другой отрывок & данные."
+    hit = SearchHit(type="page", source_id=1, page_index=4, precise=True, evidence=quote)
+    conversation_id = chat_mod._persist_history(
+        ChatRequest(message="вопрос", mode="hybrid"), "", [hit], ChatUsage(),
+    )
+    response = client.get(f"/api/conversations/{conversation_id}")
+    assert response.status_code == 200
+    stored = response.json()["messages"][-1]["hits"][0]
+    assert stored["evidence"] == quote
+    assert stored["page_index"] == 4
+
+
 def test_ontology_mode_persists_hits_with_empty_answer(monkeypatch):
     # Дефолтный mode=ontology: модель выводов не пишет (answer=""), но user- и
     # assistant-реплики сохраняются, и у assistant в истории лежат хиты.

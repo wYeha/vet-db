@@ -1,0 +1,71 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.search-feed {
+  @include m.scroll;
+  flex: 1;
+  min-height: 0;
+  padding: 16px 26px;
+  display: flex;
+  flex-direction: column;
+}
+.search-feed__message {
+  margin: 0 0 22px;
+  display: flex;
+  min-width: 0;
+}
+.search-feed__message--user {
+  justify-content: flex-end;
+}
+.search-feed__bubble {
+  padding: 22px;
+  border-radius: v.$radius;
+  background: v.$paper;
+  border: 1px solid v.$line;
+  max-width: 100%;
+  min-width: 0;
+}
+.search-feed__message--user .search-feed__bubble {
+  max-width: 85%;
+  background: v.$user-bubble;
+  border-color: transparent;
+  padding: 12px 18px;
+}
+.search-feed__message--error .search-feed__bubble {
+  background: v.$danger-soft;
+  color: v.$danger;
+}
+.search-feed__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.search-feed__warning {
+  color: v.$muted;
+  font-size: 12px;
+  padding: 12px 0;
+}
+.search-feed__hits {
+  margin-top: 16px;
+}
+.search-feed__hit {
+  padding: 16px 0;
+  border-top: 1px solid v.$line;
+}
+.search-feed__hit:last-child {
+  padding-bottom: 0;
+}
+.search-feed__hit > a {
+  font-size: 13px;
+  font-weight: 600;
+}
+.search-feed__loading {
+  color: v.$muted;
+  font-size: 13px;
+}
+@include m.phone {
+  .search-feed {
+    padding: 12px;
+  }
+  .search-feed__bubble {
+    padding: 16px;
+  }
+}

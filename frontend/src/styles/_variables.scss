@@ -1,0 +1,71 @@
+$ink: #202225;
+$muted: #73767b;
+$paper: #fff;
+$canvas: #f5f5f5;
+$line: #e8e8e9;
+$soft: #eeeeef;
+$warm: #f9ece4;
+$danger: #b83434;
+$danger-soft: #fff1f0;
+$shell-border: #ffffffb3;
+$brand-detail: #aaa6a0;
+$glass: #ffffffa6;
+$shadow-faint: #00000003;
+$icon-muted: #989a9f;
+$status: #94a68c;
+$backdrop: #20222555;
+$code-bg: #26292e;
+$code-text: #e2e4e6;
+$notice-border: #b7aaa3;
+$notice-bg: #f9f5f2;
+$input-border: #dedde0;
+$composer-tint: #f8efeb80;
+$shadow-subtle: #00000002;
+$button-hover: #393c40;
+$user-bubble: #e9e9eb;
+$spark-stroke: #b7a3a3;
+$spark-warm: #edbca573;
+$spark-cool: #d5c6e440;
+$spark-fill: #dec6c440;
+$card-glass: #ffffffd9;
+$example-warm-bg: #f4e9e6;
+$example-warm-ink: #b39a93;
+$example-cool-ink: #a29bb6;
+$example-cool-bg: #eeebf3;
+$example-sage-ink: #929e93;
+$example-sage-bg: #edf0ea;
+$secondary-ink: #585c61;
+$outer-peach: #f4aa9866;
+$outer-warm: #edc8a980;
+$outer-bg: #d2d5d6;
+$highlight: #fae7ad;
+$scrollbar: #c9cacc;
+$modal-backdrop: #20222566;
+$hover-border: #c4c6c8;
+$radius: 16px;
+$radius-sm: 10px;
+$radius-shell: 26px;
+$sidebar: 200px;
+$history: 280px;
+$mobile: 900px;
+$compact: 1200px;
+$phone: 600px;
+$duration: 160ms;
+$shadow: 0 18px 70px #2527290a;
+$font:
+  'Segoe UI',
+  -apple-system,
+  BlinkMacSystemFont,
+  Arial,
+  sans-serif;
+$mono: Consolas, 'Courier New', monospace;
+
+@mixin tokens {
+  --text: #{$ink};
+  --muted: #{$muted};
+  --panel: #{$paper};
+  --bg: #{$canvas};
+  --border: #{$line};
+  --accent: #{$ink};
+  --accent-soft: #{$soft};
+}

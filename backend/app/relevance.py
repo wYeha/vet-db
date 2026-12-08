@@ -103,6 +103,7 @@ def select(db, question, hits):
                 continue
             h=eligible[index].model_copy(deep=True)
             h.rerank_score=score
+            h.evidence=evidence[index][:2200]
             chosen.append((h,evidence[index]))
         # A provider score stays a provider score, never a calibrated probability.
         # Focus only reorders survivors; uncertain/differential pages are retained.

@@ -1,0 +1,125 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.evaluation-page {
+  overflow-wrap: anywhere;
+}
+.evaluation-page__instructions {
+  color: v.$muted;
+  margin: 0 0 24px;
+  font-size: 13px;
+}
+.evaluation-page .filters label {
+  font-size: 12px;
+  color: v.$muted;
+}
+.evaluation-page .filters .field {
+  font-size: 12px;
+}
+.evaluation-page h2 {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 0;
+}
+.evaluation-page h3 {
+  font-weight: 600;
+}
+.evaluation-page h4 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 20px 0 10px;
+}
+.evaluation-page__statistics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 24px 0;
+}
+.evaluation-page__statistics > div {
+  background: v.$canvas;
+  padding: 18px;
+  border-radius: v.$radius-sm;
+}
+.evaluation-page__statistics dt {
+  color: v.$muted;
+  font-size: 11px;
+}
+.evaluation-page__statistics dd {
+  margin: 10px 0 0;
+  font-size: 28px;
+  letter-spacing: -1px;
+  font-weight: 600;
+}
+.evaluation-page__case {
+  margin-bottom: 16px;
+}
+.evaluation-page__case-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.evaluation-page__case-header h3 {
+  flex: 1;
+  min-width: min(250px, 100%);
+  margin: 0;
+  font-size: 16px;
+}
+.evaluation-page__text,
+.evaluation-page pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evaluation-page pre {
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+  padding: 16px;
+  border-radius: v.$radius-sm;
+  background: v.$canvas;
+}
+.evaluation-page__top-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.evaluation-page__hit {
+  padding: 12px 14px;
+  border-radius: v.$radius-sm;
+  background: v.$canvas;
+  min-width: 0;
+  font-size: 13px;
+}
+.evaluation-page__hit > a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.evaluation-page__feedback {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.evaluation-page__feedback ul {
+  padding-left: 18px;
+}
+.evaluation-page__error-badge {
+  background: v.$danger-soft;
+  color: v.$danger;
+}
+.evaluation-page details {
+  margin-top: 16px;
+  font-size: 12px;
+}
+.evaluation-page summary {
+  cursor: pointer;
+  color: v.$muted;
+}
+@include m.phone {
+  .evaluation-page__feedback {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .evaluation-page__statistics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

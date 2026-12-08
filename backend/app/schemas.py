@@ -63,6 +63,9 @@ class SearchHit(BaseModel):
     cosine_score: Optional[float] = None
     chunk_id: Optional[int] = None
     rerank_score: Optional[float] = None
+    # Exact bounded Markdown excerpt supplied to reranker, not an LLM answer.
+    # Optional for legacy history and searches without reranking.
+    evidence: Optional[str] = Field(default=None, max_length=2200)
 
 
 class VectorSearchRequest(BaseModel):

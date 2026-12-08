@@ -1,0 +1,58 @@
+@use '../variables' as v;
+@use '../mixins' as m;
+.markdown {
+  @include m.scroll;
+  background: v.$paper;
+  border: 1px solid v.$line;
+  border-radius: v.$radius;
+  padding: 32px;
+  overflow-wrap: anywhere;
+  line-height: 1.85;
+}
+.markdown h1 {
+  font-size: 25px;
+  line-height: 1.35;
+}
+.markdown h2 {
+  font-size: 21px;
+}
+.markdown h3 {
+  font-size: 17px;
+}
+.markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: v.$radius-sm;
+}
+.markdown table {
+  border-collapse: collapse;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.markdown td,
+.markdown th {
+  border: 1px solid v.$line;
+  padding: 8px 12px;
+}
+.markdown pre {
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 16px;
+  background: v.$canvas;
+  border-radius: v.$radius-sm;
+}
+.markdown a {
+  text-decoration: underline;
+}
+.markdown mark[data-search-highlight] {
+  background: #ffe58a;
+  color: inherit;
+  border-radius: 2px;
+  scroll-margin-block: 80px;
+}
+@include m.phone {
+  .markdown {
+    padding: 20px;
+  }
+}

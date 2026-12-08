@@ -1,9 +1,12 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AppSidebar from './components/layout/AppSidebar.vue'
+import AppIcon from './components/ui/AppIcon.vue'
 
 const router = useRouter()
 const q = ref('')
+const menuOpen = ref(false)
 
 function submitSearch() {
   const query = q.value.trim()
@@ -15,27 +18,30 @@ function submitSearch() {
 </script>
 
 <template>
-  <div class="app">
-    <header class="topbar">
-      <router-link to="/" class="brand">VetAI · База знаний</router-link>
-      <nav class="nav">
-        <router-link to="/">Источники</router-link>
-        <router-link to="/diseases">Диагностика</router-link>
-        <router-link to="/hybrid">Гибрид</router-link>
-        <router-link to="/evaluations">Тестирование</router-link>
-        <router-link to="/api">API</router-link>
-      </nav>
-      <form class="global-search" @submit.prevent="submitSearch">
-        <input v-model="q" type="search" placeholder="Глобальный поиск…" />
-        <button type="submit">Найти</button>
-      </form>
-    </header>
-    <main class="content">
+  <a class="skip-link" href="#main-content">Перейти к содержимому</a>
+  <div class="app-shell">
+    <div class="app-shell__mobile-bar">
+      <router-link to="/hybrid" class="app-shell__mobile-brand">
+        VetAI.
+      </router-link>
+      <button
+        class="icon-btn"
+        aria-label="Открыть меню"
+        aria-controls="app-navigation"
+        :aria-expanded="menuOpen"
+        @click="menuOpen = true"
+      >
+        <AppIcon name="menu" />
+      </button>
+    </div>
+    <AppSidebar
+      v-model:query="q"
+      :open="menuOpen"
+      @submit="submitSearch"
+      @close="menuOpen = false"
+    />
+    <main id="main-content" class="app-shell__main" tabindex="-1">
       <router-view />
     </main>
   </div>
 </template>
-
-<style scoped>
-.nav { flex-wrap: wrap; }
-</style>

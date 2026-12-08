@@ -1,4 +1,5 @@
 <script setup>
+import PageHeader from '../components/ui/PageHeader.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import { api } from '../api/client'
 import StructValue from '../components/StructValue.vue'
@@ -43,7 +44,11 @@ const sections = computed(() => {
   if (!d || typeof d !== 'object') return []
   return Object.entries(d)
     .filter(([k]) => k !== 'disease_name')
-    .map(([k, v]) => ({ key: k, label: SECTION_LABELS[k] || k.replace(/_/g, ' '), value: v }))
+    .map(([k, v]) => ({
+      key: k,
+      label: SECTION_LABELS[k] || k.replace(/_/g, ' '),
+      value: v,
+    }))
 })
 
 onMounted(load)
@@ -51,21 +56,34 @@ watch(() => props.id, load)
 </script>
 
 <template>
-  <div v-if="loading" class="state">Загрузка…</div>
-  <div v-else-if="error" class="state">Ошибка: {{ error }}</div>
-  <div v-else-if="disease">
-    <router-link to="/diseases">← К списку болезней</router-link>
-    <h1>{{ disease.name }}</h1>
-    <div class="meta" style="margin-bottom:12px">
-      <span class="badge">{{ disease.species === 'avian' ? 'Птица' : 'Свиньи' }}</span>
+  <div class="page disease-page">
+    <div v-if="loading" class="state" role="status">Загрузка…</div>
+    <div v-else-if="error" class="state error" role="alert">
+      Ошибка: {{ error }}
     </div>
-
-    <div v-if="!sections.length" class="state">Нет структурированных данных.</div>
-    <div v-else class="panel">
-      <div v-for="s in sections" :key="s.key" class="disease-section">
-        <h3>{{ s.label }}</h3>
-        <StructValue :value="s.value" />
+    <template v-else-if="disease">
+      <router-link to="/diseases" class="disease-page__back">
+        ← К списку болезней
+      </router-link>
+      <PageHeader :title="disease.name">
+        <span class="badge">
+          {{ disease.species === 'avian' ? 'Птица' : 'Свиньи' }}
+        </span>
+      </PageHeader>
+      <div v-if="!sections.length" class="state">
+        Нет структурированных данных.
       </div>
-    </div>
+      <div v-else class="disease-page__sections">
+        <section
+          v-for="s in sections"
+          :key="s.key"
+          class="panel disease-page__section"
+        >
+          <h2>{{ s.label }}</h2>
+          <StructValue :value="s.value" />
+        </section>
+      </div>
+    </template>
   </div>
 </template>
+<style lang="scss" src="../styles/pages/disease/index.scss"></style>

@@ -1,0 +1,19 @@
+@use '../../../variables' as v;
+.disease-page__back {
+  display: inline-block;
+  font-size: 12px;
+  color: v.$muted;
+  margin-bottom: 24px;
+}
+.disease-page__sections {
+  display: grid;
+  gap: 16px;
+}
+.disease-page__section {
+  line-height: 1.8;
+}
+.disease-page__section h2 {
+  font-size: 17px;
+  margin: 0 0 18px;
+  font-weight: 600;
+}

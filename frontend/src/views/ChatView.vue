@@ -3,13 +3,17 @@ import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import ConfirmModal from '../components/ConfirmModal.vue'
+import SearchHistory from '../components/search/SearchHistory.vue'
+import SearchWelcome from '../components/search/SearchWelcome.vue'
+import AppIcon from '../components/ui/AppIcon.vue'
+import { readerQuery } from '../utils/resultLink'
 
 // Обобщённый чат-компонент. Режим ретрива задаётся через prop `mode`
 // (передаётся в /api/chat). Тексты интерфейса — через title/placeholder/emptyHint.
 const props = defineProps({
   mode: { type: String, default: 'ontology' },
   title: { type: String, default: 'Ассистент поиска' },
-  placeholder: { type: String, default: 'Например: чем лечить парвовироз у щенка?' },
+  placeholder: { type: String, default: 'Что найти в базе знаний?' },
   emptyHint: {
     type: String,
     default: 'Опишите, что ищете — ассистент найдёт источник и страницу.',
@@ -19,13 +23,25 @@ const props = defineProps({
 // messages: { role: 'user'|'assistant', text, hits?, error? }
 const messages = ref([])
 const input = ref('')
+const inputEl = ref(null)
+const historyOpen = ref(false)
+async function chooseExample(query) {
+  if (loading.value || restoring.value || clearing.value) return
+  input.value = query
+  await nextTick()
+  inputEl.value?.focus()
+}
 const route = useRoute()
 
 // Заполняем поле из ссылки; платный поиск запускает только отправка формы.
-watch([() => route.query.q, () => route.query.q_token], ([value]) => {
-  const query = Array.isArray(value) ? value[0] : value
-  input.value = typeof query === 'string' ? query : ''
-}, { immediate: true })
+watch(
+  [() => route.query.q, () => route.query.q_token],
+  ([value]) => {
+    const query = Array.isArray(value) ? value[0] : value
+    input.value = typeof query === 'string' ? query : ''
+  },
+  { immediate: true },
+)
 
 const loading = ref(false)
 const restoring = ref(true)
@@ -79,7 +95,9 @@ onMounted(async () => {
   else restoring.value = false
 })
 
-onBeforeUnmount(() => { ++chatGeneration })
+onBeforeUnmount(() => {
+  ++chatGeneration
+})
 
 async function scrollDown() {
   await nextTick()
@@ -100,7 +118,11 @@ function mapMessages(rows) {
     const removedOnly = storedHits.length > 0 && hits.length === 0
     return {
       role: m.role,
-      text: m.content || (removedOnly ? 'Результаты каталога препаратов больше недоступны.' : ''),
+      text:
+        m.content ||
+        (removedOnly
+          ? 'Результаты каталога препаратов больше недоступны.'
+          : ''),
       hits,
     }
   })
@@ -159,9 +181,15 @@ async function send() {
       role: 'assistant',
       text: res.answer || '',
       hits: res.hits || [],
-      vectorFallback: (res.retrieval_warnings || []).some((w) => w.startsWith('embedding_') || w.startsWith('vector_')),
-      rerankFallback: (res.retrieval_warnings || []).some((w) => w.startsWith('rerank_')),
-      focusPartial: (res.retrieval_warnings || []).some((w) => w.startsWith('query_')),
+      vectorFallback: (res.retrieval_warnings || []).some(
+        (w) => w.startsWith('embedding_') || w.startsWith('vector_'),
+      ),
+      rerankFallback: (res.retrieval_warnings || []).some((w) =>
+        w.startsWith('rerank_'),
+      ),
+      focusPartial: (res.retrieval_warnings || []).some((w) =>
+        w.startsWith('query_'),
+      ),
     })
     if (res.conversation_id) {
       setConversationId(res.conversation_id)
@@ -170,8 +198,10 @@ async function send() {
   } catch (e) {
     if (generation !== chatGeneration) return
     let msg = e.message || 'Ошибка запроса'
-    if (e.status === 503) msg = 'Чат-ассистент пока не подключён (нет ключа модели).'
-    else if (e.status === 429) msg = 'Суточный лимит ассистента исчерпан, попробуйте позже.'
+    if (e.status === 503)
+      msg = 'Чат-ассистент пока не подключён (нет ключа модели).'
+    else if (e.status === 429)
+      msg = 'Суточный лимит ассистента исчерпан, попробуйте позже.'
     messages.value.push({ role: 'assistant', text: msg, error: true })
   } finally {
     pendingSends.value--
@@ -184,7 +214,11 @@ async function send() {
 
 function hitLink(h) {
   if (h.type === 'page') {
-    return { name: 'reader', params: { id: h.source_id }, query: { page: h.page_index } }
+    return {
+      name: 'reader',
+      params: { id: h.source_id },
+      query: readerQuery(h),
+    }
   }
   if (h.type === 'disease') return { name: 'disease', params: { id: h.ref_id } }
   return { name: 'home' }
@@ -200,16 +234,13 @@ function hitTitle(h) {
     // страница-фрагмент внутри главы; undefined/null — прочие хиты, без пометки.
     const chap = h.title ? ` → ${h.title}` : ''
     const p = h.page_index != null ? ` · стр. ${h.page_index + 1}` : ''
-    const start = h.precise === false && h.page_index != null ? ' (начало главы)' : ''
+    const start =
+      h.precise === false && h.page_index != null ? ' (начало главы)' : ''
     // origin === 'fulltext' — запасной полнотекстовый путь (темы нет в онтологии)
     const ft = h.origin === 'fulltext' ? ' · вне онтологии' : ''
     return `${h.source_title || 'Источник'}${chap}${p}${start}${ft}`
   }
   return h.title || 'Без названия'
-}
-
-function convTitle(c) {
-  return (c.title && c.title.trim()) || `Беседа #${c.id}`
 }
 
 // Очистка истории (кнопка + модальное подтверждение)
@@ -237,100 +268,135 @@ const clearButtons = [
 </script>
 
 <template>
-  <div class="chat">
-    <h1>{{ props.title }}</h1>
-
-    <div v-if="!llmConfigured" class="state">
-      Гибридный поиск появится после подключения ключа модели. Пока пользуйтесь
-      <router-link :to="{ name: 'home' }">каталогом источников</router-link>.
-    </div>
-
-    <div v-else class="chat-layout">
-      <aside class="chat-sidebar">
-        <div class="sidebar-head">
-          <button type="button" class="btn" :disabled="clearing" @click="newChat">Новый чат</button>
-          <button
-            type="button"
-            class="icon-btn"
-            title="Очистить историю"
-            aria-label="Очистить историю"
-            :disabled="clearing || pendingSends > 0"
-            @click="confirmClear = true"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
-              <path d="M22 21H7" />
-              <path d="m5 11 9 9" />
-            </svg>
-          </button>
-        </div>
-        <div class="conv-list">
-          <p v-if="!conversations.length" class="muted conv-empty">Пока нет бесед</p>
-          <button
-            v-for="c in conversations"
-            :key="c.id"
-            type="button"
-            :class="['conv-item', { active: c.id === conversationId }]"
-            :disabled="clearing"
-            @click="openConversation(c.id)"
-          >
-            <span class="conv-title">{{ convTitle(c) }}</span>
-            <span class="conv-meta">{{ c.message_count }}</span>
-          </button>
-        </div>
-      </aside>
-
-      <div class="chat-main">
-        <div class="chat-feed" ref="feedEl">
+  <div class="search-workspace">
+    <div class="search-workspace__center">
+      <header class="search-workspace__header">
+        <span class="search-workspace__title">
+          <AppIcon name="spark" />
+          {{ props.title }}
+        </span>
+        <button
+          class="search-workspace__history-toggle"
+          aria-label="История поиска"
+          aria-controls="search-history"
+          :aria-expanded="historyOpen"
+          @click="historyOpen = true"
+        >
+          <AppIcon name="history" />
+          История поиска
+        </button>
+      </header>
+      <div v-if="!llmConfigured" class="state">
+        Гибридный поиск появится после подключения ключа модели. Пока
+        пользуйтесь
+        <router-link :to="{ name: 'home' }">каталогом источников</router-link>
+        .
+      </div>
+      <template v-else>
+        <div
+          ref="feedEl"
+          class="search-feed"
+          aria-live="polite"
+          aria-label="Результаты поиска"
+        >
           <p v-if="clearing" class="state">Очищаю историю…</p>
           <p v-else-if="restoring" class="state">Загружаю беседу…</p>
-          <p v-else-if="!messages.length" class="state">
-            {{ props.emptyHint }}
-          </p>
-
-          <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role, { error: m.error }]">
-            <div class="bubble">
-              <div v-if="m.text" class="msg-text">{{ m.text }}</div>
-              <div v-if="m.rerankFallback" class="msg-text muted">
-                Проверка релевантности недоступна. Показана исходная гибридная выдача без отсечения слабых результатов.
+          <SearchWelcome
+            v-else-if="!messages.length"
+            :disabled="loading || restoring || clearing"
+            @choose="chooseExample"
+          />
+          <div
+            v-for="(m, i) in messages"
+            :key="i"
+            class="search-feed__message"
+            :class="{
+              'search-feed__message--user': m.role === 'user',
+              'search-feed__message--error': m.error,
+            }"
+          >
+            <div class="search-feed__bubble">
+              <div v-if="m.text" class="search-feed__text">{{ m.text }}</div>
+              <div
+                v-if="m.rerankFallback"
+                class="search-feed__text search-feed__warning"
+              >
+                Проверка релевантности недоступна. Показана исходная гибридная
+                выдача без отсечения слабых результатов.
               </div>
-              <div v-if="m.vectorFallback" class="msg-text muted">
-                Векторное уточнение недоступно. Показаны результаты обычного поиска.
+              <div
+                v-if="m.vectorFallback"
+                class="search-feed__text search-feed__warning"
+              >
+                Векторное уточнение недоступно. Показаны результаты обычного
+                поиска.
               </div>
-              <div v-if="m.focusPartial" class="msg-text muted">
-                В найденных фрагментах не подтверждены все условия запроса. Проверьте вид животного, тему и нужные сведения в источниках.
+              <div
+                v-if="m.focusPartial"
+                class="search-feed__text search-feed__warning"
+              >
+                В найденных фрагментах не подтверждены все условия запроса.
+                Проверьте вид животного, тему и нужные сведения в источниках.
               </div>
-              <div v-if="m.hits && m.hits.length" class="chat-hits">
-                <div v-for="(h, j) in m.hits" :key="j" class="hit">
+              <div v-if="m.hits && m.hits.length" class="search-feed__hits">
+                <div v-for="(h, j) in m.hits" :key="j" class="search-feed__hit">
                   <router-link :to="hitLink(h)">{{ hitTitle(h) }}</router-link>
-                  <div v-if="h.snippet" class="snippet" v-html="h.snippet"></div>
+                  <div
+                    v-if="h.snippet"
+                    class="snippet"
+                    v-html="h.snippet"
+                  ></div>
                 </div>
               </div>
               <div
                 v-else-if="m.role === 'assistant' && !m.text"
-                class="msg-text muted"
-              >Ничего не найдено — попробуйте переформулировать.</div>
+                class="search-feed__text muted"
+              >
+                Ничего не найдено — попробуйте переформулировать.
+              </div>
             </div>
           </div>
-
-          <div v-if="loading" class="msg assistant">
-            <div class="bubble"><div class="msg-text">Ищу…</div></div>
+          <div v-if="loading" class="search-feed__loading" role="status">
+            Ищу в источниках…
           </div>
         </div>
-
-        <form class="chat-input" @submit.prevent="send">
-          <input
-            v-model="input"
-            type="text"
-            :placeholder="props.placeholder"
-            :disabled="loading || restoring || clearing"
-          />
-          <button type="submit" class="btn" :disabled="loading || restoring || clearing || !input.trim()">Отправить</button>
+        <form class="search-composer" @submit.prevent="send">
+          <div class="search-composer__field">
+            <AppIcon name="spark" />
+            <input
+              ref="inputEl"
+              v-model="input"
+              type="text"
+              aria-label="Ваш вопрос"
+              :placeholder="props.placeholder"
+              :disabled="loading || restoring || clearing"
+            />
+            <button
+              type="submit"
+              class="search-composer__submit"
+              aria-label="Отправить вопрос"
+              :disabled="loading || restoring || clearing || !input.trim()"
+            >
+              <AppIcon name="arrow" />
+            </button>
+          </div>
+          <p class="search-composer__note">
+            Проверяйте найденные сведения в оригинальных источниках
+          </p>
         </form>
-      </div>
+      </template>
     </div>
-
+    <SearchHistory
+      :conversations="conversations"
+      :active-id="conversationId"
+      :clearing="clearing"
+      :pending-sends="pendingSends"
+      :open="historyOpen"
+      @select="openConversation"
+      @new="newChat"
+      @clear="confirmClear = true"
+      @close="historyOpen = false"
+    />
     <ConfirmModal
       :open="confirmClear"
       title="Очистить историю?"
@@ -340,3 +406,4 @@ const clearButtons = [
     />
   </div>
 </template>
+<style lang="scss" src="../styles/pages/search/index.scss"></style>

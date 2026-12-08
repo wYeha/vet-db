@@ -1,0 +1,66 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.search-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) v.$history;
+  height: calc(100dvh - 50px);
+  min-height: 480px;
+  padding: 14px;
+  gap: 14px;
+}
+.search-workspace__center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.search-workspace__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 20px;
+  min-height: 52px;
+}
+.search-workspace__title {
+  font-size: 12px;
+  font-weight: 500;
+  color: v.$muted;
+}
+.search-workspace__header .app-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+}
+.search-workspace__history-toggle {
+  display: none;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 10px;
+  border: 1px solid v.$line;
+  border-radius: 20px;
+  font-size: 11px;
+  background: v.$paper;
+  color: v.$ink;
+}
+.search-workspace__history-toggle .app-icon {
+  width: 15px;
+  height: 15px;
+}
+@include m.compact {
+  .search-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .search-workspace__history-toggle {
+    display: inline-flex;
+  }
+}
+@include m.mobile {
+  .search-workspace {
+    height: calc(100dvh - 64px);
+    min-height: 460px;
+    padding: 8px;
+  }
+  .search-workspace__header {
+    padding: 8px 12px;
+  }
+}

@@ -1,0 +1,157 @@
+@use '../../../variables' as v;
+@use '../../../mixins' as m;
+.search-welcome {
+  width: 100%;
+  max-width: 650px;
+  margin: auto;
+  padding: 24px 0 36px;
+  text-align: center;
+}
+.search-welcome__symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 94px;
+  height: 94px;
+  margin: 0 auto 27px;
+  color: v.$spark-stroke;
+}
+.search-welcome__symbol::before {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    v.$spark-warm,
+    v.$spark-cool 50%,
+    transparent 70%
+  );
+  filter: blur(9px);
+}
+.search-welcome__symbol .app-icon {
+  width: 65px;
+  height: 65px;
+  stroke-width: 0.6;
+  fill: v.$spark-fill;
+  z-index: 1;
+}
+.search-welcome__eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.7px;
+  color: v.$muted;
+  margin: 0 0 13px;
+}
+.search-welcome h1 {
+  font-size: clamp(29px, 3vw, 43px);
+  font-weight: 600;
+  line-height: 1.14;
+  letter-spacing: -1.6px;
+  margin: 0;
+}
+.search-welcome__description {
+  margin: 18px 0 36px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: v.$muted;
+}
+.search-welcome__examples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  text-align: left;
+}
+.search-welcome__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  border: 1px solid v.$paper;
+  padding: 20px 18px 24px;
+  border-radius: 13px;
+  background: v.$card-glass;
+  min-height: 184px;
+  color: v.$ink;
+  transition:
+    box-shadow v.$duration,
+    transform v.$duration;
+}
+.search-welcome__card:hover:not(:disabled) {
+  box-shadow: v.$shadow;
+  transform: translateY(-3px);
+}
+.search-welcome__icon {
+  display: grid;
+  place-items: center;
+  margin-bottom: 22px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: v.$example-warm-bg;
+  color: v.$example-warm-ink;
+}
+.search-welcome__card:nth-child(2) .search-welcome__icon {
+  color: v.$example-cool-ink;
+  background: v.$example-cool-bg;
+}
+.search-welcome__card:nth-child(3) .search-welcome__icon {
+  color: v.$example-sage-ink;
+  background: v.$example-sage-bg;
+}
+.search-welcome__card-label {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+.search-welcome__card-text {
+  color: v.$muted;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.search-welcome__card-arrow {
+  position: absolute;
+  top: 20px;
+  right: 16px;
+  color: v.$icon-muted;
+  font-size: 13px;
+}
+@include m.mobile {
+  .search-welcome {
+    max-width: 520px;
+    padding: 12px 0 24px;
+  }
+  .search-welcome__examples {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .search-welcome__card {
+    min-height: 0;
+    padding: 13px 38px 13px 56px;
+  }
+  .search-welcome__icon {
+    position: absolute;
+    left: 16px;
+    top: 16px;
+    margin: 0;
+  }
+  .search-welcome__card-label {
+    margin-bottom: 3px;
+  }
+  .search-welcome__card-arrow {
+    top: 18px;
+  }
+  .search-welcome__symbol {
+    width: 60px;
+    height: 60px;
+    margin-bottom: 14px;
+  }
+  .search-welcome__symbol .app-icon {
+    width: 52px;
+    height: 52px;
+  }
+  .search-welcome__description {
+    margin: 14px 0 22px;
+  }
+}

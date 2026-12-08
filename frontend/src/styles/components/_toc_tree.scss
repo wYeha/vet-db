@@ -1,0 +1,44 @@
+@use '../variables' as v;
+@use '../mixins' as m;
+.toc-tree {
+  @include m.scroll;
+  max-height: 60vh;
+  padding: 18px 12px;
+}
+.toc-tree__title {
+  display: block;
+  padding: 0 10px 12px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.toc-tree__empty {
+  padding: 8px 10px;
+  color: v.$muted;
+}
+.toc-tree__item {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  color: v.$secondary-ink;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.toc-tree__item:hover,
+.toc-tree__item--active {
+  background: v.$soft;
+  color: v.$ink;
+  text-decoration: none;
+}
+.toc-tree__item--level-2 {
+  padding-left: 24px;
+}
+.toc-tree__item--level-3 {
+  padding-left: 36px;
+}
+.toc-tree__item:disabled {
+  opacity: 0.65;
+}

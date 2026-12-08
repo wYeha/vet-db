@@ -1,0 +1,18 @@
+@use '../variables' as v;
+.muted {
+  color: v.$muted;
+}
+.state {
+  padding: 32px 20px;
+  text-align: center;
+  color: v.$muted;
+}
+.error {
+  color: v.$danger;
+}
+.snippet {
+  color: v.$secondary-ink;
+  font-size: 13px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}

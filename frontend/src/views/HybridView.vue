@@ -5,7 +5,7 @@ import ChatView from './ChatView.vue'
 <template>
   <ChatView
     mode="hybrid"
-    title="Гибридный поиск"
+    title="Поиск"
     placeholder="Что найти в базе знаний?"
     empty-hint="Поиск выбирает главы по аннотациям и ищет в них страницы по словам и смыслу."
   />

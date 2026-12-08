@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parse, compileScript } from '@vue/compiler-sfc'
-import { ref, watch, onMounted, onBeforeUnmount, nextTick, reactive, createRenderer } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, reactive, createRenderer } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { readerQuery } from '../src/utils/resultLink.js'
 
 const root = new URL('../', import.meta.url)
 const read = (file) => readFileSync(new URL(file, root), 'utf8')
@@ -68,8 +69,12 @@ async function harness({ savedId = null, query = { q: 'same question' } } = {}) 
   const mounted = []
   let navigation
   const dependencies = {
-    ref, watch, onMounted, onBeforeUnmount, nextTick, localStorage,
-    api: mock.api, ConfirmModal: {}, useRoute: () => route,
+    readerQuery,
+    ref, computed, watch, onMounted, onBeforeUnmount, nextTick, localStorage,
+    document: { addEventListener() {}, removeEventListener() {}, querySelector: () => null },
+    window: { addEventListener() {}, removeEventListener() {} },
+    api: mock.api, ConfirmModal: {}, AppSidebar: {}, AppIcon: {}, PageHeader: {},
+    SearchHistory: {}, SearchWelcome: {}, useRoute: () => route,
     useRouter: () => ({ currentRoute: router.currentRoute, push(location) {
       navigation = router.push(location)
       return navigation
@@ -78,8 +83,30 @@ async function harness({ savedId = null, query = { q: 'same question' } } = {}) 
   function mount(file = 'src/views/ChatView.vue', props = { mode: 'hybrid' }) {
     const filename = fileURLToPath(new URL(file, root))
     const { descriptor } = parse(read(file), { filename })
+    const componentImports = {
+      '../components/ConfirmModal.vue': 'ConfirmModal',
+      './components/layout/AppSidebar.vue': 'AppSidebar',
+      './components/ui/AppIcon.vue': 'AppIcon',
+      '../components/ui/AppIcon.vue': 'AppIcon',
+      '../ui/AppIcon.vue': 'AppIcon',
+      '../components/ui/PageHeader.vue': 'PageHeader',
+      '../components/search/SearchHistory.vue': 'SearchHistory',
+      '../components/search/SearchWelcome.vue': 'SearchWelcome',
+    }
     const script = compileScript(descriptor, { id: file }).content
-      .replace(/^import .*\r?$/gm, '').replace('export default', 'return')
+      .replace(/^import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?\r?$/gm, (_, bindings, source) => {
+        const names = bindings.startsWith('{')
+          ? bindings.slice(1, -1).split(',').map((name) => name.trim()) : [bindings.trim()]
+        if (source.endsWith('.vue')) {
+          assert.equal(names[0], componentImports[source], `Explicit component stub required: ${source}`)
+          // A stub never masks a deleted/incorrectly named real component.
+          readFileSync(new URL(source, new URL(file, root)), 'utf8')
+        } else {
+          assert.ok(['vue', 'vue-router', '../api/client', '../utils/resultLink'].includes(source), `Unexpected dependency: ${source}`)
+        }
+        for (const name of names) assert.ok(name in dependencies, `Real setup dependency missing: ${name}`)
+        return ''
+      }).replace('export default', 'return')
     const component = new Function(...Object.keys(dependencies), script)(...Object.values(dependencies))
     let state
     const setup = component.setup
@@ -421,12 +448,66 @@ try {
     assert.equal(message.rerankFallback, false)
   })
 
+  await check('example prefills without a request; explicit send stays hybrid', {}, async (h) => {
+    const chat = h.mount().state
+    await flush()
+    await chat.chooseExample('Профилактика аскаридоза у свиней')
+    assert.equal(chat.input.value, 'Профилактика аскаридоза у свиней')
+    assert.equal(h.count('chat'), 0)
+    chat.restoring.value = true
+    await chat.chooseExample('Не должно изменить поле')
+    assert.equal(chat.input.value, 'Профилактика аскаридоза у свиней')
+    chat.restoring.value = false
+    await chat.send()
+    assert.equal(h.count('chat'), 1)
+    assert.equal(h.requests('chat')[0].mode, 'hybrid')
+  })
+
+  await check('history filters trimmed case-insensitive titles and fallback without chat', {}, async (h) => {
+    const conversations = [
+      { id: 1, title: '  Аскаридоз свиней  ', message_count: 2 },
+      { id: 2, title: '', message_count: 4 },
+      { id: 3, title: 'Болезни птицы', message_count: 6 },
+    ]
+    const original = JSON.stringify(conversations)
+    const historyPanel = h.mount('src/components/search/SearchHistory.vue', { conversations }).state
+    historyPanel.filter.value = '  АСКАРИДОЗ  '
+    assert.deepEqual(historyPanel.filteredConversations.value.map((c) => c.id), [1])
+    historyPanel.filter.value = '  бЕсЕдА #2 '
+    assert.deepEqual(historyPanel.filteredConversations.value.map((c) => c.id), [2])
+    assert.equal(historyPanel.convTitle(conversations[1]), 'Беседа #2')
+    historyPanel.filter.value = 'нет совпадений'
+    assert.deepEqual(historyPanel.filteredConversations.value, [])
+    historyPanel.filter.value = '   '
+    assert.equal(historyPanel.filteredConversations.value.length, 3)
+    assert.equal(JSON.stringify(conversations), original)
+    assert.equal(h.count('chat'), 0)
+  })
+
+  await check('result links retain selected evidence without another search', {}, async (h) => {
+    const chat = h.mount().state; await flush()
+    const hit = { type: 'page', source_id: 7, page_index: 29, precise: true,
+      evidence: 'Selected **passage** from reranking.', snippet: 'different snippet' }
+    const link = chat.hitLink(hit)
+    assert.deepEqual(link.query, { page: 29, quote: hit.evidence })
+    assert.equal(h.router.resolve(link).query.quote, hit.evidence)
+    assert.equal(h.count('chat'), 0)
+    assert.deepEqual(chat.hitLink({ ...hit, precise: false }).query, { page: 29 })
+  })
+
   const template = parse(read('src/views/ChatView.vue')).descriptor.template.content
+  const historyTemplate = parse(read('src/components/search/SearchHistory.vue')).descriptor.template.content
+  assert.match(template, /@submit.prevent="send"/)
   assert.match(template, /:disabled="loading \|\| restoring \|\| clearing"/)
   assert.match(template, /:disabled="loading \|\| restoring \|\| clearing \|\| !input.trim\(\)"/)
-  assert.match(template, /:disabled="clearing" @click="newChat"/)
-  assert.match(template, /:disabled="clearing \|\| pendingSends > 0"/)
-  assert.match(template, /:disabled="clearing"\s+@click="openConversation\(c.id\)"/)
+  for (const binding of [':conversations="conversations"', ':active-id="conversationId"',
+    ':clearing="clearing"', ':pending-sends="pendingSends"', '@select="openConversation"',
+    '@new="newChat"', '@clear="confirmClear = true"', '@choose="chooseExample"']) {
+    assert.ok(template.includes(binding), `Missing search wiring: ${binding}`)
+  }
+  assert.match(historyTemplate, /:disabled="clearing"\s+@click="startNew"/)
+  assert.match(historyTemplate, /:disabled="clearing \|\| pendingSends > 0"\s+@click="emit\('clear'\)"/)
+  assert.match(historyTemplate, /:disabled="clearing"\s+@click="select\(c.id\)"/)
   console.log(`Passed ${passed} hybrid navigation regressions; real API calls: 0.`)
 } finally {
   globalThis.fetch = originalFetch

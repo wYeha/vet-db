@@ -1,0 +1,196 @@
+@use '../variables' as v;
+@use '../mixins' as m;
+.app-sidebar {
+  position: sticky;
+  top: 24px;
+  height: calc(100dvh - 50px);
+  padding: 30px 16px 22px;
+  border-right: 1px solid v.$line;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.app-sidebar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 38px;
+}
+.app-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: v.$ink;
+  font-size: 23px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+.app-sidebar__brand:hover {
+  text-decoration: none;
+}
+.app-sidebar__brand-dot {
+  margin-left: -8px;
+  color: v.$brand-detail;
+}
+.app-sidebar__mark {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  background: v.$ink;
+  color: v.$paper;
+  border-radius: 7px;
+}
+.app-sidebar__mark .app-icon {
+  width: 19px;
+  height: 19px;
+}
+.app-sidebar__caption {
+  padding: 0 13px 12px;
+  color: v.$muted;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  font-weight: 600;
+}
+.app-sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.app-sidebar__link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  color: v.$muted;
+  border-radius: v.$radius-sm;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.app-sidebar__link .app-icon {
+  width: 17px;
+  height: 17px;
+}
+.app-sidebar__link:hover {
+  background: v.$glass;
+  text-decoration: none;
+  color: v.$ink;
+}
+.app-sidebar__link--active {
+  color: v.$ink;
+  background: v.$paper;
+  box-shadow: 0 2px 8px v.$shadow-faint;
+  font-weight: 600;
+}
+.app-sidebar__search {
+  margin: 38px 0 20px;
+  padding: 0 5px;
+}
+.app-sidebar__search-label {
+  display: block;
+  color: v.$muted;
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  margin: 0 6px 12px;
+  font-weight: 600;
+}
+.app-sidebar__search-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  background: v.$paper;
+  border: 1px solid v.$line;
+  border-radius: v.$radius-sm;
+}
+.app-sidebar__search-field .app-icon {
+  width: 14px;
+  height: 14px;
+  color: v.$icon-muted;
+}
+.app-sidebar__search-field input {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline-offset: 7px;
+  background: transparent;
+  font-size: 12px;
+}
+.app-sidebar__search-submit {
+  margin-top: 8px;
+  width: 100%;
+  padding: 9px 8px;
+  font-size: 11px;
+  justify-content: space-between;
+  background: transparent;
+  border-color: transparent;
+}
+.app-sidebar__footer {
+  margin-top: auto;
+  padding: 20px 10px 0;
+  color: v.$muted;
+  font-size: 12px;
+}
+.app-sidebar__footer p {
+  font-size: 11px;
+  color: v.$muted;
+  margin: 7px 0 0;
+  line-height: 1.7;
+}
+.app-sidebar__status {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: v.$status;
+  margin-right: 6px;
+}
+.app-sidebar__close,
+.app-sidebar__backdrop {
+  display: none;
+}
+@include m.mobile {
+  .app-sidebar {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100dvh;
+    width: min(280px, 85vw);
+    z-index: 51;
+    padding-top: 24px;
+    background: v.$canvas;
+    box-shadow: v.$shadow;
+    overflow-y: auto;
+  }
+  .app-sidebar--open {
+    display: flex;
+  }
+  .app-sidebar__close {
+    display: inline-flex;
+  }
+  .app-sidebar__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: v.$backdrop;
+    border: 0;
+    z-index: 50;
+    cursor: default;
+    backdrop-filter: blur(3px);
+  }
+  .app-sidebar__link {
+    font-size: 14px;
+    padding: 13px 12px;
+  }
+  .app-sidebar__search-label {
+    font-size: 12px;
+  }
+  .app-sidebar__search-field input {
+    font-size: 13px;
+  }
+  .app-sidebar__search-submit {
+    font-size: 13px;
+  }
+}

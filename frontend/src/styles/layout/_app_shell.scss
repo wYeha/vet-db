@@ -1,0 +1,46 @@
+@use '../variables' as v;
+@use '../mixins' as m;
+.app-shell {
+  display: grid;
+  grid-template-columns: v.$sidebar minmax(0, 1fr);
+  min-height: calc(100dvh - 48px);
+  margin: 24px;
+  border: 1px solid v.$shell-border;
+  border-radius: v.$radius-shell;
+  background: v.$canvas;
+  box-shadow: v.$shadow;
+  isolation: isolate;
+}
+.app-shell__main {
+  min-width: 0;
+  border-radius: 0 v.$radius-shell v.$radius-shell 0;
+}
+.app-shell__mobile-bar {
+  display: none;
+}
+.app-shell__mobile-brand {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+}
+@include m.mobile {
+  .app-shell {
+    display: block;
+    margin: 0;
+    min-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .app-shell__main {
+    border-radius: 0;
+  }
+  .app-shell__mobile-bar {
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    background: v.$paper;
+    border-bottom: 1px solid v.$line;
+  }
+}
